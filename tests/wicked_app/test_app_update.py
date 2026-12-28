@@ -2,6 +2,7 @@ import subprocess
 
 import pytest
 
+from app.wicked_app import app_update
 from app.wicked_app.app_update import AppUpdate
 
 
@@ -80,3 +81,12 @@ def test_no_connection_is_an_error_and_not_a_new_version(folders):
     assert update.as_api_dict()["checked"] is False
     with pytest.raises(ValueError, match="could not be installed"):
         update.install()
+
+
+def test_the_ssh_program_of_the_player_is_used(tmp_path, monkeypatch):
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True)
+    subprocess.run(["git", "config", "core.sshCommand", "C:/Windows/ssh.exe"], cwd=tmp_path, check=True)
+
+    assert app_update._ssh_command(tmp_path) == "C:/Windows/ssh.exe"
+

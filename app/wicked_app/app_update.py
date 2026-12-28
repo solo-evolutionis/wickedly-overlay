@@ -12,7 +12,7 @@ from typing import Callable
 GIT_SECONDS = 120
 MOST_CHANGES = 10
 # The app has no window to type in, so Git must give up instead of asking for a password.
-QUIET_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_SSH_COMMAND": "ssh -oBatchMode=yes"}
+QUIET_GIT = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 
 class AppUpdate:
@@ -91,7 +91,7 @@ class AppUpdate:
         return subprocess.run(
             ["git", *arguments],
             cwd=self._folder,
-            env={**os.environ, **QUIET_GIT},
+            env={**os.environ, **QUIET_GIT, "GIT_SSH_COMMAND": f"{_ssh_command(self._folder)} -oBatchMode=yes"},
             capture_output=True,
             check=True,
             encoding="utf-8",
@@ -100,6 +100,22 @@ class AppUpdate:
             timeout=GIT_SECONDS,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).stdout.strip()
+
+
+def _ssh_command(folder: Path) -> str:
+    """The SSH program that the player's Git uses, because that one has their key."""
+    if command := os.environ.get("GIT_SSH_COMMAND"):
+        return command
+    setting = subprocess.run(
+        ["git", "config", "--get", "core.sshCommand"],
+        cwd=folder,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=GIT_SECONDS,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return setting.stdout.strip() or "ssh"
 
 
 def _reason(error: Exception) -> str:
