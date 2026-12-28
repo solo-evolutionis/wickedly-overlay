@@ -101,7 +101,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 5  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 6  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 

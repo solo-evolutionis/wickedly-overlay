@@ -6,8 +6,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable
 
+from .merchants import RESTOCK_NAME, readable_name
 
-PORTRAIT_PREFIX = "uiDialoguePortrait"
+
+DIALOGUE_PORTRAIT_PREFIX = "uiDialoguePortrait"
+MAP_FACE = re.compile(r"Portr(?:ei|ai)tMapIcon$")  # the game itself spells it "Portreit"
 STAT_PREFIX = "uiStat"
 SPRITES = {
     "uiStandarditemPanelBg 1": "panel-common",
@@ -33,8 +36,7 @@ FONTS = {
     "friz-quadrata-std-bold-587034a220f9f": "font-display-bold",
     "Arcon-Regular": "font-text",
 }
-SHOP_PICTURE = re.compile(r"ui(?P<merchant>[A-Z][a-z]+)Tier2")
-LARGEST_PICTURE = (320, 320)
+LARGEST_FACE = (320, 320)
 
 
 class PictureWriter:
@@ -83,21 +85,47 @@ def export_game_ui(objects: Iterable[Any], output_root: Path, pictures: PictureW
             continue
         picture = output_root / f"{served_name}.png"
         if kind == "Sprite" and pictures.needs(picture):
-            image = obj.read().image
-            if served_name.startswith(("portrait-", "shop-")):
-                image.thumbnail(LARGEST_PICTURE)
-            pictures.save(image, picture)
+            pictures.save(obj.read().image, picture)
         elif kind == "Font":
             (output_root / f"{served_name}.otf").write_bytes(bytes(obj.read().m_FontData))
         missing.discard(name)
     return sorted(missing)
 
 
+def export_merchant_faces(
+    activities: Iterable[dict[str, Any]], object_by_path_id: dict[int, Any], output_root: Path, pictures: PictureWriter
+) -> None:
+    """The game shows the face of a merchant on its map. The activities of that merchant hold the link."""
+    markers = {
+        str(activity["m_Name"]): [activity.get("MapMarker") or {}, *(activity.get("AdditionalMapMarkers") or [])]
+        for activity in activities
+    }
+    portraits = {
+        obj.peek_name(): obj for obj in object_by_path_id.values() if str(obj.type.name) == "Sprite"
+    }
+    for merchant in {found["merchant"] for name in markers if (found := RESTOCK_NAME.fullmatch(name))}:
+        belongs_to_merchant = re.compile(rf"{merchant}[A-Z]\w*")
+        icons = [
+            object_by_path_id.get((marker.get("OverrideMarkerIcon") or {}).get("m_PathID"))
+            for name in sorted(markers)
+            if belongs_to_merchant.fullmatch(name)
+            for marker in markers[name]
+        ]
+        faces = [icon for icon in icons if icon is not None and MAP_FACE.search(icon.peek_name() or "")]
+        # The Seneschal is not on the map, but does have a portrait for dialogues.
+        face = faces[0] if faces else portraits.get(f"{DIALOGUE_PORTRAIT_PREFIX}{merchant[0].upper()}{merchant[1:]}")
+        picture = output_root / face_file_name(readable_name(merchant))
+        if face is not None and pictures.needs(picture):
+            image = face.read().image
+            image.thumbnail(LARGEST_FACE)
+            pictures.save(image, picture)
+
+
+def face_file_name(merchant: str) -> str:
+    return f"face-{merchant.lower().replace(' ', '-')}.png"
+
+
 def _served_name(name: str) -> str | None:
-    if name.startswith(PORTRAIT_PREFIX):
-        return f"portrait-{name.removeprefix(PORTRAIT_PREFIX).lower()}"
     if name.startswith(STAT_PREFIX) and name[len(STAT_PREFIX) : len(STAT_PREFIX) + 1].isupper():
         return f"stat-{name.removeprefix(STAT_PREFIX).lower()}"
-    if found := SHOP_PICTURE.fullmatch(name):
-        return f"shop-{found['merchant'].lower()}"
     return SPRITES.get(name)

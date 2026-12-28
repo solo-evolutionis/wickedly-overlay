@@ -15,6 +15,7 @@ from .database import (
     search_owned_items,
 )
 from .equipment import slot_of
+from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
 from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
 from .owned_display import _format_numeric
@@ -27,7 +28,6 @@ BONUS_NOTE = re.compile(r" (before the .+ bonus)$")
 SLOT_ITEM_TYPES = {"BodyDataAsset": "Body armour", "PantsDataAsset": "Trousers", "GlovesDataAsset": "Gloves", "HelmDataAsset": "Helmet"}
 CATEGORY_NAMES = {"quivers": "Bow", "rings": "Ring", "shields": "Shield", "other-items": "Item", "quick-items": "Quick item"}
 WEAPON_NAMES = {"woodcuttersAxes": "Woodcutter's axe", "greatshields": "Great shield"}
-PORTRAIT_NAMES = {"Eleanor": "Eleanore", "Mira and Meri": "Mirabelle and Meriweather"}
 SINGULAR_ENDINGS = (("staves", "staff"), ("ives", "ife"), ("s", ""))
 KEEP_PLURAL = ("gauntlets", "daggers", "fists", "embers", "runes", "resources", "ingredients")
 
@@ -126,14 +126,11 @@ def type_name(category: str | None, subcategory: str | None, item_type: str | No
 
 
 def merchant_pictures(ui_root: Path, merchants: Iterable[str]) -> dict[str, str]:
-    pictures: dict[str, str] = {}
-    for merchant in merchants:
-        key = re.sub(r"[^a-z]", "", PORTRAIT_NAMES.get(merchant, merchant).lower())
-        for name in (f"portrait-{key}", f"portrait-villager{key}", f"shop-{key}"):
-            if (ui_root / f"{name}.png").is_file():
-                pictures[merchant] = f"assets/ui/{name}.png"
-                break
-    return pictures
+    return {
+        merchant: f"assets/ui/{face_file_name(merchant)}"
+        for merchant in merchants
+        if (ui_root / face_file_name(merchant)).is_file()
+    }
 
 
 def _enchantment_limits(connection: sqlite3.Connection) -> dict[str, dict[str, Any]]:

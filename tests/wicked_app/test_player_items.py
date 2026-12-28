@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.wicked_app.database import connect_database, initialize_database, upsert_catalogue_item, upsert_owned_item
 from app.wicked_app.lookup import lookup
-from app.wicked_app.player_items import item_card, merchant_pictures, player_items, type_name
+from app.wicked_app.player_items import item_card, player_items, type_name
 
 
 def _database(tmp_path: Path):
@@ -150,17 +150,6 @@ def test_type_names_use_player_words():
     assert type_name("weapons", "1Handed / daggers") == "Daggers"
     assert type_name("armor", None, "HelmDataAsset") == "Helmet"
     assert type_name(None, None) == "Item"
-
-
-def test_merchant_picture_falls_back_to_the_shop(tmp_path: Path):
-    for name in ("portrait-eleanore", "portrait-villagercyriel", "shop-danos"):
-        (tmp_path / f"{name}.png").touch()
-
-    assert merchant_pictures(tmp_path, ["Eleanor", "Cyriel", "Danos", "Irmgard"]) == {
-        "Eleanor": "assets/ui/portrait-eleanore.png",
-        "Cyriel": "assets/ui/portrait-villagercyriel.png",
-        "Danos": "assets/ui/shop-danos.png",
-    }
 
 
 def test_lookup_hides_enemy_effects_and_joins_the_same_effect(tmp_path: Path):

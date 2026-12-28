@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- Every shopkeeper has a real face, taken from the map of the game. The app reads the game once more by itself for this.
+
 ## 1.0.0
 
 The first version of Wickedly Overlay.

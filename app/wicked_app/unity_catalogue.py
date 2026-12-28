@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .game_build import BUNDLE_PATTERNS, find_bundles
-from .game_ui import PictureWriter, export_game_ui
+from .game_ui import PictureWriter, export_game_ui, export_merchant_faces
 from .modifier_metadata import (
     canonical_modifier_ref,
     classify_modifier_subtype,
@@ -542,6 +542,9 @@ def _read_records(
             messages[obj.path_id] = tree
         elif (short_class := script_class.split(".")[-1]) in READ_CLASSES:
             game_records.append((short_class, tree))
+
+    activities = [tree for short_class, tree in game_records if short_class in ACTIVITY_CLASSES]
+    export_merchant_faces(activities, object_by_path_id, assets_root / "ui", pictures)
 
     modifier_templates: dict[int, str] = {}
     activity_names: dict[int, str] = {}
