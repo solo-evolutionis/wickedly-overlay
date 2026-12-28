@@ -4,6 +4,10 @@ import { isNew, store } from "./store.js";
 export const HAVE = new Set(["equipped", "bag", "stash", "quest"]);
 export const NOW = new Set(["shop", "trade", "sold"]);
 
+const RARITY_RANK = { legendary: 3, plagued: 2, magical: 1 };
+export const rarityRank = (card) => RARITY_RANK[card.rarity] ?? 0;
+export const byRoll = (left, right) => (right.roll ?? -1) - (left.roll ?? -1) || left.name.localeCompare(right.name);
+
 const RARITY = { common: "Common", magical: "Magical", plagued: "Plagued", legendary: "Legendary" };
 const STAT_ICONS = [
   [/lifesteal/, "lifesteal"], [/drain health|health.*(per second|regen)/, "healthregen"], [/max health/, "maxhealth"],
@@ -27,7 +31,15 @@ export function kindLine(card) {
   return [[rarity, type].filter(Boolean).join(" "), card.gear && card.level ? `item level ${card.level}` : ""].filter(Boolean).join(", ");
 }
 
+const placeOf = (activity) => (activity.area ? ` in ${activity.area}` : "");
+
+export function activityLine(activity) {
+  const kind = activity.kind === "bounty" ? "Bounty" : "Challenge";
+  return `${kind}${placeOf(activity)}${activity.goal ? `: ${activity.goal}` : ""}`;
+}
+
 export function placeLine(card) {
+  if (card.activity) return `Reward for the ${card.activity.kind} ${card.activity.name}${placeOf(card.activity)}`;
   if (card.place === "shop") return `${card.merchant ?? "A merchant"} sells this now`;
   if (card.place === "later") return `${card.merchant} sells this later. The shop is level ${card.shopLevel}, this is ${card.stockLevel ? `level ${card.stockLevel} stock` : "early stock"}`;
   if (card.place === "trade") return `Trade with ${card.merchant}`;

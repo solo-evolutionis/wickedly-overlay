@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,8 +20,6 @@ class UnsafeCopyTarget(RuntimeError):
 class CopyResult:
     original_path: Path
     copied_path: Path
-    size_bytes: int
-    source_kind: str
 
 
 def safe_relative_name(source: Path) -> str:
@@ -41,6 +41,16 @@ def collision_safe_path(target_dir: Path, original_path: Path) -> Path:
         candidate = target_dir / f"{stem}-{digest}-{counter}{suffix}"
         counter += 1
     return candidate
+
+
+def remove_older_copies(copied_path: Path, original_path: Path) -> None:
+    """Delete the other copies with a name that collision_safe_path gives to this file."""
+    name = Path(safe_relative_name(original_path))
+    name_of_a_copy = re.compile(rf"{re.escape(name.stem)}(-[0-9a-f]{{12}}(-\d+)?)?{re.escape(name.suffix)}")
+    for path in copied_path.parent.iterdir():
+        if path != copied_path and name_of_a_copy.fullmatch(path.name):
+            with suppress(OSError):  # a copy that is in use goes after the next save
+                path.unlink()
 
 
 def validate_source_kind(source_kind: str) -> None:
@@ -79,9 +89,4 @@ def copy_source_file(
     copied_path = collision_safe_path(target_dir, original_path)
     shutil.copy2(original_path, copied_path)
 
-    return CopyResult(
-        original_path=original_path,
-        copied_path=copied_path,
-        size_bytes=size_bytes,
-        source_kind=source_kind,
-    )
+    return CopyResult(original_path=original_path, copied_path=copied_path)

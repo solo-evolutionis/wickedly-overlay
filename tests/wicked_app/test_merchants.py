@@ -40,19 +40,20 @@ def _item(guid):
 
 
 @pytest.mark.parametrize(
-    ("activity", "label", "in_stock"),
+    ("activity", "merchant", "in_stock"),
     [
-        (10, "Filmore, early stock, shop is level 1", False),
-        (11, "Filmore, in stock now", True),
-        (13, "Filmore, level 3 stock, shop is level 1", False),
-        (40, "Mira and Meri's shop", None),
-        (99, "Vendor stock", None),
+        (10, "Filmore", False),
+        (11, "Filmore", True),
+        (13, "Filmore", False),
+        (40, "Mira and Meri", None),
+        (99, None, None),
     ],
+    ids=["early stock", "in stock now", "later level", "shop without levels", "not known"],
 )
-def test_shop_items_name_the_merchant_and_whether_the_shop_has_that_level(activity, label, in_stock):
+def test_shop_items_name_the_merchant_and_whether_the_shop_has_that_level(activity, merchant, in_stock):
     source = MERCHANTS.describe({"storageKind": "vendor_stock", "activityGuid": str(activity)}, {21: 2, 22: 1})
 
-    assert source["storageLabel"] == label
+    assert source.get("merchant") == merchant
     assert source.get("inStock") is in_stock
 
 
@@ -98,18 +99,20 @@ def test_trade_offers_name_the_merchant_and_the_price():
     )
 
     assert snapshot["assetGuid"] == "111"
-    assert MERCHANTS.describe(snapshot, {})["storageLabel"] == "Trade with Finley for 1 x Left Thumb"
+    assert MERCHANTS.describe(snapshot, {}) == {
+        "merchant": "Finley",
+        "tradePrice": [{"id": 5, "count": 1, "name": "Left Thumb"}],
+    }
 
 
 def test_sold_items_are_buybacks_and_not_storage():
     [snapshot] = _buyback_snapshots({"PlayerBuybacks": [{"Inventory": {"Items": [_item(111)]}}]})
 
     assert snapshot["storageKind"] == "vendor_buyback"
-    assert MERCHANTS.describe(snapshot, {}) == {"storageLabel": "Sold, can buy back"}
+    assert MERCHANTS.describe(snapshot, {}) == {}
 
 
-def test_items_found_by_guessing_have_no_known_place():
-    assert owned_source_kind("Realm.cerimal", {"itemPath": "PersistentItemInstance@byte:12"}) == "unknown"
+def test_items_in_a_chest_belong_to_the_realm():
     assert owned_source_kind("Realm.cerimal", {"itemPath": "PersistentInventories[1].Inventory.Items[0]"}) == "realm"
 
 

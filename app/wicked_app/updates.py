@@ -38,7 +38,7 @@ class Updates:
         self.error = ""
 
     def as_api_dict(self) -> dict[str, object]:
-        return {"version": self.version, "task": self.task, "progress": self.progress, "error": self.error, "following": self._thread is not None}
+        return {"version": self.version, "task": self.task, "progress": self.progress, "error": self.error}
 
     def follow(self, saves: list[Path] | None) -> None:
         """Follow these saves. None follows the newest ones, an empty list follows nothing."""

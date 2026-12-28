@@ -141,7 +141,7 @@ def test_a_failed_import_keeps_the_items(tmp_path, monkeypatch):
 
     assert client.post("/api/imports/auto").status_code == 500
     assert client.app.state.database.execute("select count(*) from owned_items").fetchone()[0] == 1
-    assert client.get("/api/updates").json() == {"version": 0, "task": "", "progress": "", "error": "", "following": False}
+    assert client.get("/api/updates").json() == {"version": 0, "task": "", "progress": "", "error": ""}
 
 
 def _own(connection, item_path: str, seed: int, quantity: int, guid: int = 7) -> None:
@@ -149,7 +149,6 @@ def _own(connection, item_path: str, seed: int, quantity: int, guid: int = 7) ->
         connection,
         {
             "owned_id": f"{item_path}:{seed}",
-            "import_run_id": "run",
             "source_file_copy": SAVE,
             "source_location": item_path,
             "raw_identifiers": [f"assetGuid:{guid}"],
@@ -157,8 +156,6 @@ def _own(connection, item_path: str, seed: int, quantity: int, guid: int = 7) ->
             "catalogue_id": None,
             "quantity": quantity,
             "modifier_rolls": [],
-            "parser_confidence": 1,
-            "notes": "",
         },
     )
 

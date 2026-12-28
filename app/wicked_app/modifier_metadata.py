@@ -6,8 +6,6 @@ import re
 RANGE_PATTERN = re.compile(r"\((-?\d+(?:\.\d+)?)%?\s*-\s*(-?\d+(?:\.\d+)?)%?\)")
 NUMBER_PATTERN = re.compile(r"(?<![A-Za-z])-?\d+(?:\.\d+)?")
 UNRESOLVED_PLACEHOLDER_PATTERN = re.compile(r"\{\d+\}%?")
-TRAILING_MODIFIER_SUFFIX_PATTERN = re.compile(r"Modifier[A-Z]+$")
-WHITESPACE_PATTERN = re.compile(r"\s+")
 FACET_NAMES = {
     "agile",
     "blunt",
@@ -39,62 +37,6 @@ FACET_NAMES = {
     "stable",
     "voltaic",
 }
-FIXED_ENCHANTMENT_TEMPLATES = {
-    "block disabled",
-    "drain focus in combat",
-    "drain health in combat",
-    "drain health while tainted",
-    "drains focus in the area",
-    "durability halved",
-    "enemies regenerate health",
-    "execute infected low health enemies on damage dealt",
-    "experience loss on damage taken",
-    "experience loss on death",
-    "focus drains continuously",
-    "focus halved",
-    "focus regeneration",
-    "gain bleed infusion",
-    "gain fire infusion",
-    "gain ice infusion",
-    "gain lightning infusion",
-    "gain momentum while moving",
-    "gain plague infusion",
-    "gold loss on death",
-    "has lifesteal",
-    "health drains continuously",
-    "health regeneration",
-    "heavy roll only",
-    "no focus",
-    "no healing over time",
-    "parry disabled",
-    "reduces healing in the area",
-    "reduces overall speed in the area",
-    "refill focus on backstab",
-    "refill stamina on parry",
-    "refill stamina on staggering an enemy",
-    "regenerates health over time",
-    "resurrect upon death",
-    "running will not decrease stamina",
-    "spend health if there is not enough focus available",
-    "stamina loss on damage taken",
-    "swap max health and max focus",
-    "unrepairable",
-}
-
-
-def canonical_modifier_ref(raw_name: str) -> str:
-    value = str(raw_name or "").strip()
-    if not value:
-        return ""
-    return TRAILING_MODIFIER_SUFFIX_PATTERN.sub("", value)
-
-
-def split_facet_effects(text: str) -> list[dict[str, str]]:
-    return [{"text": line} for line in (part.strip() for part in str(text or "").splitlines()) if line]
-
-
-def normalize_modifier_text(text: str) -> str:
-    return WHITESPACE_PATTERN.sub(" ", str(text or "").strip().lower())
 
 
 def parse_value_range(text: str) -> dict[str, float] | None:
@@ -162,27 +104,3 @@ def classify_modifier_subtype(
     if normalized_raw in FACET_NAMES and "modifier" not in normalized_raw:
         return "facet"
     return "enchantment"
-
-
-def is_fixed_modifier(subtype: str) -> bool:
-    return subtype in {"facet", "gem", "equipment-rune", "utility-rune"}
-
-
-def is_effectively_fixed_modifier(
-    subtype: str,
-    *,
-    text: str = "",
-    value_kind: str = "",
-) -> bool:
-    if is_fixed_modifier(subtype):
-        return True
-    if subtype != "enchantment":
-        return False
-    normalized_text = normalize_modifier_text(text)
-    if not normalized_text:
-        return False
-    if UNRESOLVED_PLACEHOLDER_PATTERN.search(normalized_text) or NUMBER_PATTERN.search(normalized_text):
-        return False
-    if str(value_kind or "").strip().lower() == "boolean":
-        return True
-    return normalized_text in FIXED_ENCHANTMENT_TEMPLATES

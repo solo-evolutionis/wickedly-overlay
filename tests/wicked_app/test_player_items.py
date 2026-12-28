@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.wicked_app.database import connect_database, initialize_database, upsert_catalogue_item, upsert_owned_item
 from app.wicked_app.lookup import lookup
-from app.wicked_app.player_items import item_card, merchant_pictures, player_items, type_name
+from app.wicked_app.player_items import item_card, player_items, type_name
 
 
 def _database(tmp_path: Path):
@@ -24,12 +24,9 @@ def _catalogue(connection, slug: str, name: str, category: str = "weapons", **fi
             "category_slug": category,
             "subcategory": None,
             "item_type": "WeaponStaticDataAsset",
-            "equipment_slot": None,
             "image_path": f"assets/catalogue/{slug}.png",
             "raw_identifiers": [slug],
             "modifier_data": {},
-            "source_metadata": {},
-            "extraction_status": "unity-qdb",
             **fields,
         },
     )
@@ -42,7 +39,6 @@ def _owned(connection, catalogue_id: str, guid: int, *, save: str = "Character_1
         connection,
         {
             "owned_id": f"owned:{path}",
-            "import_run_id": "run",
             "source_file_copy": f"{save}.cerimal",
             "source_location": path,
             "raw_identifiers": [f"assetGuid:{guid}"],
@@ -50,8 +46,6 @@ def _owned(connection, catalogue_id: str, guid: int, *, save: str = "Character_1
             "catalogue_id": catalogue_id,
             "quantity": quantity,
             "modifier_rolls": list(rolls),
-            "parser_confidence": 0.95,
-            "notes": "",
         },
     )
 
@@ -76,13 +70,6 @@ def test_every_owned_item_is_listed_with_its_place(tmp_path: Path):
         "Sold Sword": "sold",
         "Later Sword": "later",
     }
-
-
-def test_guessed_items_are_not_shown(tmp_path: Path):
-    connection = _database(tmp_path)
-    _owned(connection, _catalogue(connection, "ghost", "Ghost Sword"), 1, itemPath="PersistentItemInstance@byte:12")
-
-    assert player_items(connection)["items"] == []
 
 
 def test_trade_counts_what_the_player_holds_but_not_what_a_shop_holds(tmp_path: Path):
@@ -152,17 +139,6 @@ def test_type_names_use_player_words():
     assert type_name(None, None) == "Item"
 
 
-def test_merchant_picture_falls_back_to_the_shop(tmp_path: Path):
-    for name in ("portrait-eleanore", "portrait-villagercyriel", "shop-danos"):
-        (tmp_path / f"{name}.png").touch()
-
-    assert merchant_pictures(tmp_path, ["Eleanor", "Cyriel", "Danos", "Irmgard"]) == {
-        "Eleanor": "assets/ui/portrait-eleanore.png",
-        "Cyriel": "assets/ui/portrait-villagercyriel.png",
-        "Danos": "assets/ui/shop-danos.png",
-    }
-
-
 def test_lookup_hides_enemy_effects_and_joins_the_same_effect(tmp_path: Path):
     connection = _database(tmp_path)
     _catalogue(connection, "mace", "Mace", modifier_data={"description": "Hits for {0}."})
@@ -202,13 +178,8 @@ def _enchanted_card(item_level: int, *levels: int, curve=((0, 10), (10, 30)), **
         {"display_name": f"Stat {index} increased by {{0}}", "template": f"Stat {index} increased by {{0}}", "raw_identifiers": ["assetGuid:1"], "enchantmentLevel": level, "decodeStatus": "decoded", **changes}
         for index, level in enumerate(levels)
     ]
-    display = {
-        "itemState": {"kind": "magical"},
-        "itemLevel": {"value": item_level},
-        "modifierRolls": rolls,
-        "modifiers": [{"status": "decoded", "displayText": "16%", "fixed": False} for _ in rolls],
-    }
-    item = {"owned_id": "1", "source_kind": "character", "display": display}
+    raw_fields = {"itemLevel": {"status": "decoded", "value": item_level}}
+    item = {"owned_id": "1", "source_kind": "character", "raw_fields": raw_fields, "modifier_rolls": rolls}
     limits = {"assetGuid:1": {"fits": 16, "group": 0, "valueCurve": curve, "valueKind": "percent", "levelLimits": LEVEL_LIMITS}}
     return item_card(item, limits=limits)
 

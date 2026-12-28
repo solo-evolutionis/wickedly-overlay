@@ -10,15 +10,13 @@ def _object(kind: str, name: str, content: SimpleNamespace) -> SimpleNamespace:
     return SimpleNamespace(type=SimpleNamespace(name=kind), peek_name=lambda: name, read=lambda: content)
 
 
-def _sprite(name: str, size: tuple[int, int] = (10, 10)) -> SimpleNamespace:
-    return _object("Sprite", name, SimpleNamespace(image=Image.new("RGBA", size)))
+def _sprite(name: str) -> SimpleNamespace:
+    return _object("Sprite", name, SimpleNamespace(image=Image.new("RGBA", (10, 10))))
 
 
-def test_export_uses_plain_names_and_makes_portraits_small(tmp_path: Path):
+def test_export_uses_plain_names(tmp_path: Path):
     objects = [
         _sprite("uiSlotBgLatest"),
-        _sprite("uiDialoguePortraitFinley", (1000, 500)),
-        _sprite("uiFilmoreTier2"),
         _sprite("uiStatMaxHealth"),
         _sprite("uiStatusBackground"),
         _object("Font", "Arcon-Regular", SimpleNamespace(m_FontData=b"font")),
@@ -28,12 +26,9 @@ def test_export_uses_plain_names_and_makes_portraits_small(tmp_path: Path):
 
     assert {path.name for path in (tmp_path / "ui").iterdir()} == {
         "slot-common.png",
-        "portrait-finley.png",
-        "shop-filmore.png",
         "stat-maxhealth.png",
         "font-text.otf",
     }
-    assert Image.open(tmp_path / "ui" / "portrait-finley.png").size == (320, 160)
     assert set(missing) == ({*SPRITES} | {*FONTS}) - {"uiSlotBgLatest", "Arcon-Regular"}
 
 

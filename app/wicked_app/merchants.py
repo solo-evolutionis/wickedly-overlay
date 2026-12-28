@@ -35,43 +35,34 @@ class Merchants:
 
     def describe(self, snapshot: dict[str, Any], activity_statuses: dict[int, int]) -> dict[str, object]:
         kind = snapshot.get("storageKind")
-        if kind == VENDOR_BUYBACK:
-            return {"storageLabel": "Sold, can buy back"}
-        if kind not in MERCHANT_STORAGE_KINDS:
+        if kind not in (VENDOR_STOCK, VENDOR_TRADE):
             return {}
         found = RESTOCK_NAME.fullmatch(self.activity_names.get(int(snapshot.get("activityGuid") or 0), ""))
         if kind == VENDOR_TRADE:
             return self._describe_trade(snapshot, found)
         if found is None:
-            return {"storageLabel": "Vendor stock"}
+            return {}
 
         merchant = readable_name(found["merchant"])
         stock_level = _stock_level(found)
         shop_level = self._shop_level(found["merchant"], activity_statuses)
         if shop_level is None:
-            return {"merchant": merchant, "storageLabel": f"{merchant}'s shop"}
-        in_stock = stock_level == self._sold_stock_level(found["merchant"], shop_level)
-        stock = "early stock" if found["early"] else f"level {stock_level} stock"
-        where = "in stock now" if in_stock else f"{stock}, shop is level {shop_level}"
+            return {"merchant": merchant}
         return {
             "merchant": merchant,
             "stockLevel": stock_level,
             "shopLevel": shop_level,
-            "inStock": in_stock,
-            "storageLabel": f"{merchant}, {where}",
+            "inStock": stock_level == self._sold_stock_level(found["merchant"], shop_level),
         }
 
     def _describe_trade(self, snapshot: dict[str, Any], found: re.Match[str] | None) -> dict[str, object]:
         merchant = readable_name(found["merchant"]) if found else "a merchant"
         costs = self.trade_costs.get(int(snapshot.get("tradeOfferGuid") or 0), [])
-        price = ", ".join(f"{count} x {self.item_names.get(guid, 'unknown item')}" for guid, count in costs)
         return {
             "merchant": merchant,
-            "tradeCost": price,
             "tradePrice": [
                 {"id": guid, "count": count, "name": self.item_names.get(guid, "unknown item")} for guid, count in costs
             ],
-            "storageLabel": f"Trade with {merchant}" + (f" for {price}" if price else ""),
         }
 
     def _sold_stock_level(self, merchant: str, shop_level: int) -> int | None:

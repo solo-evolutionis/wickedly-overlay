@@ -13,7 +13,6 @@ import zstandard
 from .game_build import GAME_DATA_DIR, find_save_dictionary
 
 
-GAME_RULES_RANGE_SOURCE = "game-rules"
 RULES_HEADER_SIZE = 1 << 20
 CURVE_HEADER_SIZE = 2
 CURVE_POINT = struct.Struct("<qq")
@@ -39,7 +38,6 @@ class EnchantmentValues:
         first, last = self.curve[0][1], self.curve[-1][1]
         return {
             "range": {"min": min(first, last), "max": max(first, last)},
-            "rangeSource": {"source": GAME_RULES_RANGE_SOURCE},
             "valueKind": self.value_kind,
             "qualityDirection": "inverse" if last < first else "direct",
             "valueCurve": [list(point) for point in self.curve],
@@ -196,16 +194,16 @@ def _templates_with_status(
     found = {}
     for item in items:
         status = re.match(r"gain([A-Z][a-z]+)On", str((item.get("modifier_data") or {}).get("enchantmentId")))
-        modifier_guid = rules.enchantment_modifiers.get(_asset_guid(item))
+        modifier_guid = rules.enchantment_modifiers.get(asset_guid(item["raw_identifiers"]))
         template = modifier_templates.get(modifier_guid, "")
         if status and "chance to gain {1}" in template:
             found[modifier_guid] = template.replace("{1}", status[1])
     return found
 
 
-def _asset_guid(item: dict[str, Any]) -> int | None:
+def asset_guid(raw_identifiers: list[str]) -> int | None:
     return next(
-        (int(text.removeprefix("assetGuid:")) for text in item["raw_identifiers"] if text.startswith("assetGuid:")),
+        (int(text.removeprefix("assetGuid:")) for text in raw_identifiers if text.startswith("assetGuid:")),
         None,
     )
 
@@ -216,7 +214,7 @@ def _with_game_rules(
     modifier_templates: dict[int, str],
     variants: dict[tuple[str, str], list[EnchantmentValues]],
 ) -> dict[str, Any]:
-    guid = _asset_guid(item)
+    guid = asset_guid(item["raw_identifiers"])
     modifier_data = item.get("modifier_data") or {}
     if item["record_type"] == "item":
         if guid not in rules.two_handed_items:
@@ -246,11 +244,7 @@ def _with_game_rules(
         value_data["range"] = {"min": min(r["min"] for r in ranges), "max": max(r["max"] for r in ranges)}
     if "{0}%" in template:
         value_data["valueKind"] = "percent"
-    return {
-        **item,
-        "display_name": template,
-        "modifier_data": {**modifier_data, "template": template, "modifierSubtype": "enchantment", **value_data},
-    }
+    return {**item, "modifier_data": {**item["modifier_data"], **value_data}}
 
 
 def _first_values(

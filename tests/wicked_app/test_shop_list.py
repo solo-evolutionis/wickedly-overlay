@@ -18,6 +18,14 @@ def test_the_list_is_drawn_again_only_when_it_looks_different():
     assert shop_list_content([_trade("hand", 5), SHOP_ITEM], {"cards": {"hat": {"detail": "For your build: helmet"}}}) != content
 
 
+def test_a_reward_is_in_the_list_only_when_your_build_wants_it():
+    reward = {"key": "gloves", "id": "gloves", "place": "reward"}
+    advice = {"cards": {"gloves": {"detail": "For your build: gloves"}}}
+
+    assert shop_list_content([SHOP_ITEM, reward], {"cards": {}}) == shop_list_content([SHOP_ITEM], {"cards": {}})
+    assert shop_list_content([SHOP_ITEM, reward], advice) != shop_list_content([SHOP_ITEM], advice)
+
+
 def test_trades_that_share_a_material_show_how_much_you_have():
     three, four = ([_trade("hand", held), _trade("foot", held)] for held in (3, 4))
 

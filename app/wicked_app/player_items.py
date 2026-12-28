@@ -7,17 +7,18 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+from .activities import known_activities, rewarding_activity
 from .database import (
     EQUIPMENT_ITEM_CATEGORIES,
-    SEARCH_LIMIT_MAX,
     _clean_modifier_display_name,
     _modifier_quality_score,
-    search_owned_items,
+    list_owned_items,
 )
 from .equipment import slot_of
+from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
 from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
-from .owned_display import _format_numeric
+from .owned_display import _build_modifier_display, _format_numeric
 from .rolls import item_word, judge_score, judge_step
 
 
@@ -27,18 +28,17 @@ BONUS_NOTE = re.compile(r" (before the .+ bonus)$")
 SLOT_ITEM_TYPES = {"BodyDataAsset": "Body armour", "PantsDataAsset": "Trousers", "GlovesDataAsset": "Gloves", "HelmDataAsset": "Helmet"}
 CATEGORY_NAMES = {"quivers": "Bow", "rings": "Ring", "shields": "Shield", "other-items": "Item", "quick-items": "Quick item"}
 WEAPON_NAMES = {"woodcuttersAxes": "Woodcutter's axe", "greatshields": "Great shield"}
-PORTRAIT_NAMES = {"Eleanor": "Eleanore", "Mira and Meri": "Mirabelle and Meriweather"}
 SINGULAR_ENDINGS = (("staves", "staff"), ("ives", "ife"), ("s", ""))
 KEEP_PLURAL = ("gauntlets", "daggers", "fists", "embers", "runes", "resources", "ingredients")
 
 
 def player_items(connection: sqlite3.Connection) -> dict[str, object]:
-    items = search_owned_items(connection, "", limit=SEARCH_LIMIT_MAX, include_diagnostics=True)
+    items = list_owned_items(connection)
     items = [item for item in items if item["source_kind"] != "unknown" and item.get("catalogue_display_name")]
     item_types = dict(
         connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")
     )
-    limits, names = _enchantment_limits(connection), _gem_and_rune_names(connection)
+    limits, names, activities = _enchantment_limits(connection), _gem_and_rune_names(connection), known_activities(connection)
     held = Counter()
     copies = Counter()
     for item in items:
@@ -48,7 +48,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
     first_seen = first_seen_times(connection)
     cards = []
     for item in items:
-        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names)
+        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
@@ -66,14 +66,15 @@ def item_card(
     item_type: str | None = None,
     limits: dict[str, dict[str, Any]] | None = None,
     names: dict[str, str] | None = None,
+    activities: dict[str, dict[str, str | None]] | None = None,
 ) -> dict[str, object]:
     raw = item.get("raw_fields") or {}
-    display = item["display"]
+    modifiers = item.get("modifier_rolls") or []
     place = _place(item.get("source_kind"), raw)
-    item_level = display["itemLevel"].get("value")
+    item_level = (raw.get("itemLevel") or {}).get("value")
     effects = [
-        _effect_with_limits(modifier, shown, _limits_of(modifier, limits or {}), item_level)
-        for modifier, shown in zip(display.get("modifierRolls") or [], display.get("modifiers") or [])
+        _effect_with_limits(modifier, _build_modifier_display(modifier), _limits_of(modifier, limits or {}), item_level)
+        for modifier in modifiers
     ]
     effects.sort(key=lambda effect: not effect["readable"])
     rolls = [effect["roll"] for effect in effects if effect["roll"] is not None]
@@ -83,7 +84,7 @@ def item_card(
         "catalogueId": item.get("catalogue_id"),
         "name": item.get("catalogue_display_name") or "Unknown item",
         "image": item.get("catalogue_image_path"),
-        "rarity": display["itemState"].get("kind") or "common",
+        "rarity": (raw.get("itemState") or {}).get("value") or "common",
         "level": item_level,
         "quantity": item.get("quantity") or 1,
         "category": category,
@@ -91,7 +92,7 @@ def item_card(
         "gear": category in EQUIPMENT_ITEM_CATEGORIES,
         "slot": slot_of(category, item_type),
         "effects": effects,
-        "exalted": any(modifier.get("exaltStacks") for modifier in display.get("modifierRolls") or []),
+        "exalted": any(modifier.get("exaltStacks") for modifier in modifiers),
         "potential": raw.get("potential") or 0,
         "gemSlots": raw.get("gemSlots") or 0,
         "gems": [(names or {}).get(guid, "Unknown gem") for guid in raw.get("gems") or []],
@@ -104,6 +105,7 @@ def item_card(
         "stockLevel": raw.get("stockLevel"),
         "shopLevel": raw.get("shopLevel"),
         "price": raw.get("tradePrice") or [],
+        "activity": rewarding_activity(str(raw.get("activityGuid")), raw.get("activityKind"), activities or {}),
     }
 
 
@@ -126,14 +128,11 @@ def type_name(category: str | None, subcategory: str | None, item_type: str | No
 
 
 def merchant_pictures(ui_root: Path, merchants: Iterable[str]) -> dict[str, str]:
-    pictures: dict[str, str] = {}
-    for merchant in merchants:
-        key = re.sub(r"[^a-z]", "", PORTRAIT_NAMES.get(merchant, merchant).lower())
-        for name in (f"portrait-{key}", f"portrait-villager{key}", f"shop-{key}"):
-            if (ui_root / f"{name}.png").is_file():
-                pictures[merchant] = f"assets/ui/{name}.png"
-                break
-    return pictures
+    return {
+        merchant: f"assets/ui/{face_file_name(merchant)}"
+        for merchant in merchants
+        if (ui_root / face_file_name(merchant)).is_file()
+    }
 
 
 def _enchantment_limits(connection: sqlite3.Connection) -> dict[str, dict[str, Any]]:
@@ -156,14 +155,15 @@ def _effect_with_limits(
     modifier: dict[str, Any], shown: dict[str, Any], limits: dict[str, Any], item_level: int | None
 ) -> dict[str, object]:
     effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"]}
-    step, curve = modifier.get("enchantmentLevel"), limits.get("valueCurve") or []
+    step = modifier.get("enchantmentLevel")  # an older save has no level, and its values had another curve
+    curve = [] if step is None else limits.get("valueCurve") or []
     shows_no_number = effect["readable"] and "{" not in str(modifier.get("template") or modifier.get("display_name"))
     is_flat = bool(curve) and curve[0][1] == curve[-1][1]
     effect["fixed"] = bool(shown.get("fixed")) or shows_no_number or is_flat
     effect.update(word=None, roll=None)
     if effect["fixed"]:
         return effect
-    if step is not None and item_level is not None and curve and limits.get("levelLimits"):
+    if item_level is not None and curve and limits.get("levelLimits"):
         judged = judge_step(step, item_level, curve, limits["levelLimits"])
         best = {name: _format_numeric(judged[name], limits.get("valueKind")) for name in ("levelBest", "gameBest")}
         return {**effect, **judged, **best}
@@ -172,7 +172,7 @@ def _effect_with_limits(
 
 def _gem_and_rune_names(connection: sqlite3.Connection) -> dict[str, str]:
     rows = connection.execute(
-        "select display_name, raw_identifiers from catalogue_items where category_slug in ('gems', 'runes') and record_type <> 'category'"
+        "select display_name, raw_identifiers from catalogue_items where category_slug in ('gems', 'runes')"
     )
     return {
         identifier.removeprefix("assetGuid:"): row["display_name"]
@@ -208,7 +208,7 @@ def _effect(modifier: dict[str, Any], shown: dict[str, Any]) -> dict[str, object
     if found := BONUS_NOTE.search(value):
         value, note = value[: found.start()], f"Shown {found[1]}"
     readable = shown.get("status") == "decoded" or bool(note)
-    value = value if readable and value != "Fixed effect" and "{" in template else ""
+    value = value if readable and "{" in template else ""
     limits = shown.get("range") or {}
     score = None if shown.get("fixed") else _modifier_quality_score(modifier, shown)
     return {
@@ -216,11 +216,10 @@ def _effect(modifier: dict[str, Any], shown: dict[str, Any]) -> dict[str, object
         "label": label,
         "text": PLACEHOLDER.sub(value, template, count=1) if value else label,
         "value": value,
-        "range": limits.get("displayText") if score is not None and limits.get("status") == "decoded" else None,
+        "range": None if score is None else limits.get("displayText"),
         "score": None if score is None else round(score * 100),
         "note": note,
         "bad": modifier.get("polarity") == "negative",
-        "kind": modifier.get("modifierSubtype") or "enchantment",
         "readable": known,
     }
 

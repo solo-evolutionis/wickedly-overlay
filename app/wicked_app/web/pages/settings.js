@@ -45,7 +45,7 @@ async function showVersion(section, button) {
 
 async function readGame() {
   const result = await post("/api/updates/game");
-  return `The game is read: ${plural(result.items, "record")}.`;
+  return [`The game is read: ${plural(result.items, "record")}.`, ...result.warnings].join(" ");
 }
 
 export function renderSettings(main) {
