@@ -133,7 +133,8 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             id integer primary key,
             name text not null,
             pieces text not null,
-            active integer not null default 0
+            active integer not null default 0,
+            traits text not null default '[]'
         );
 
         create index if not exists idx_owned_items_catalogue_id
@@ -146,6 +147,8 @@ def initialize_database(connection: sqlite3.Connection) -> None:
     if _has_table(connection, "item_categories"):
         _upgrade_from_version_1(connection, tables)
     connection.executescript(tables)
+    if "traits" not in {column["name"] for column in connection.execute("pragma table_info(builds)")}:
+        connection.execute("alter table builds add column traits text not null default '[]'")
     connection.commit()
 
 

@@ -32,6 +32,7 @@ from .database import (
 from .local_only import LocalOnly
 from .lookup import lookup
 from .file_safety import safe_relative_name
+from .planner_link import read_planner_link
 from .pickups import OWN_PLACES, PickupOverlay, Pickups
 from .player_items import merchant_pictures, player_items
 from .save_import import (
@@ -79,7 +80,7 @@ class BuildPiece(BaseModel):
     catalogueId: str | None = None
     name: str = ""
     image: str | None = None
-    rarity: Literal["common", "magical", "plagued", "legendary"] = "magical"
+    rarity: Literal["any", "common", "magical", "plagued", "legendary"] = "magical"
     effects: list[BuildEffect] = []
     gems: list[BuildPart] = []
     runes: list[BuildPart] = []
@@ -89,6 +90,11 @@ class BuildRequest(BaseModel):
     id: int | None = None
     name: str = Field(min_length=1, max_length=80)
     pieces: list[BuildPiece] = []
+    traits: list[BuildPart] = []
+
+
+class PlannerLinkRequest(BaseModel):
+    link: str
 
 
 class OverlayRequest(BaseModel):
@@ -261,12 +267,22 @@ def create_app(
     @app.post("/api/builds")
     def save_build_route(request: BuildRequest) -> dict[str, object]:
         pieces = [piece.model_dump() for piece in request.pieces]
+        traits = [trait.model_dump() for trait in request.traits]
         try:
             with database_lock:
-                save_build(connection, request.name.strip(), pieces, request.id)
+                save_build(connection, request.name.strip(), pieces, traits, request.id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return builds_payload()
+
+    @app.post("/api/builds/planner-link")
+    def planner_link_route(request: PlannerLinkRequest) -> dict[str, object]:
+        look = lookup_route()
+        try:
+            with database_lock:
+                return read_planner_link(connection, look, request.link)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     @app.post("/api/builds/{build_id}/activate")
     def activate_build_route(build_id: int) -> dict[str, object]:

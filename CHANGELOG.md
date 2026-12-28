@@ -2,6 +2,9 @@
 
 ## Not released yet
 
+- **Builds**, **New build** can read a No Muffins for the Wicked planner link. Paste it, check the items, enchantments, gems, runes and traits, and save. A link to their builds is next to it, and opens in your browser.
+- A build can have traits. The build page shows which ones you have unlocked, and what the others cost.
+- An item of a build can be of any rarity.
 - Every shopkeeper has a real face, taken from the map of the game. The app reads the game once more by itself for this.
 - My items shows only what your save really lists. Items that you do not have, such as gems from the log of past events, are gone and no longer count in "You own".
 - A save that the app cannot read gives a clear message instead of guesses.

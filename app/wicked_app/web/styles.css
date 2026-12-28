@@ -240,6 +240,9 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .class-block .lead { margin-bottom: 1rem; }
 .editor { max-width: 52rem; }
 .editor > .field { max-width: 26rem; margin-top: 1.1rem; }
+.link-form { display: grid; justify-items: start; gap: 0.9rem; margin-bottom: 1.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
+.link-form > .field { width: 100%; max-width: 38rem; }
+.link-form .group-note { margin: 0.4rem 0 0; }
 .piece { display: grid; gap: 0.9rem; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .piece > .field { max-width: 13rem; }
 .piece-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }

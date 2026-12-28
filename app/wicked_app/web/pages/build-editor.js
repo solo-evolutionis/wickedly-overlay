@@ -1,31 +1,34 @@
 import { slot } from "../card.js";
 import { el, emptyState, picker, searchBox } from "../dom.js";
-import { loadLookup, store } from "../store.js";
+import { loadLookup, post, store } from "../store.js";
 
 const SLOTS = [
   ["weapon", "Weapon", 2], ["shield", "Shield", 256], ["offhand", "Off-hand", 7168], ["bow", "Bow", 4], ["helmet", "Helmet", 16],
   ["body", "Body armour", 8], ["gloves", "Gloves", 64], ["trousers", "Trousers", 32], ["ring", "Ring", 128],
 ];
-const RARITIES = [["magical", "Magical"], ["plagued", "Plagued"], ["legendary", "Legendary"], ["common", "Common"]];
+const RARITIES = [["magical", "Magical"], ["plagued", "Plagued"], ["legendary", "Legendary"], ["common", "Common"], ["any", "Any rarity"]];
 const SHOWN = 24;
 const slotInfo = (id) => SLOTS.find(([slotId]) => slotId === id);
 const newPiece = (id) => ({ slot: id, catalogueId: null, name: "", image: null, rarity: "magical", effects: [], gems: [], runes: [] });
 
 export async function showEditor(work, panel, build, { onsave, oncancel }) {
-  const draft = structuredClone({ name: "", pieces: [], ...build });
+  const draft = structuredClone({ name: "", pieces: [], traits: [], ...build });
   work.replaceChildren(el("p", { class: "loading" }, "Loading the item list"));
   const lookup = await loadLookup();
   if (!work.isConnected) return;
 
   const name = el("input", { type: "text", maxLength: 80, value: draft.name, required: true, oninput: () => { draft.name = name.value; } });
   const list = el("div", {});
+  const traits = el("section", { class: "piece" });
+  const allTraits = store.builds.classes.flatMap((entry) => entry.traits.map(({ id, name: traitName }) => ({ id, name: traitName, detail: entry.name, part: { id, name: traitName } })));
   const error = el("p", { class: "form-error", role: "alert" });
   const save = el("button", { class: "button", type: "submit" }, "Save build");
 
   const draw = (focus = null) => {
     list.replaceChildren(...draft.pieces.map((piece, index) => pieceEditor(piece, index)));
     if (!draft.pieces.length) list.replaceChildren(emptyState("No items yet", "Add the items of your build below. You can also start from what you wear now.", fromEquipped));
-    if (focus) list.querySelector(focus)?.focus();
+    traits.replaceChildren(parts(draft, "traits", "build", "Traits", "Traits for your build", allTraits));
+    if (focus) form.querySelector(focus)?.focus();
   };
   const fromEquipped = el("button", { type: "button", class: "button", onclick: () => { draft.pieces = equippedPieces(); draw(); } }, "Use what I wear");
 
@@ -52,6 +55,30 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
     search.querySelector("input").focus();
   };
 
+  const parts = (owner, key, id, label, title, entries, hint) =>
+    el(
+      "div",
+      { class: "parts" },
+      el("h3", {}, label),
+      el(
+        "ul",
+        {},
+        owner[key].map((part, position) =>
+          el(
+            "li",
+            {},
+            part.label ?? part.name,
+            el("button", { type: "button", class: "remove", "aria-label": `Remove ${part.label ?? part.name}`, onclick: () => { owner[key].splice(position, 1); draw(`#${id}-${key}`); } }, "Remove"),
+          ),
+        ),
+      ),
+      el(
+        "button",
+        { type: "button", class: "link", id: `${id}-${key}`, onclick: () => choose(title, entries.filter((entry) => key !== "traits" || !owner[key].some((part) => part.id === entry.id)), (entry) => { owner[key].push(entry.part); draw(`#${id}-${key}`); }, hint) },
+        `Add ${label.toLowerCase().replace(/s$/, "")}`,
+      ),
+    );
+
   const pieceEditor = (piece, index) => {
     const [, title, flag] = slotInfo(piece.slot);
     const id = `piece-${index}`;
@@ -59,30 +86,9 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
     const enchantments = lookup.enchantments
       .filter((entry) => entry.fits & flag && (entry.rarity === piece.rarity || (piece.rarity === "plagued" && entry.rarity === "magical")))
       .filter((entry) => !piece.effects.some((effect) => effect.key === entry.key))
-      .map((entry) => ({ ...entry, name: entry.label }));
-    const parts = (key, label, entries, toPart, hint) =>
-      el(
-        "div",
-        { class: "parts" },
-        el("h3", {}, label),
-        el(
-          "ul",
-          {},
-          piece[key].map((part, position) =>
-            el(
-              "li",
-              {},
-              part.label ?? part.name,
-              el("button", { type: "button", class: "remove", "aria-label": `Remove ${part.label ?? part.name}`, onclick: () => { piece[key].splice(position, 1); draw(`#${id}-${key}`); } }, "Remove"),
-            ),
-          ),
-        ),
-        el(
-          "button",
-          { type: "button", class: "link", id: `${id}-${key}`, onclick: () => choose(`${label} for your ${title.toLowerCase()}`, entries, (entry) => { piece[key].push(toPart(entry)); draw(`#${id}-${key}`); }, hint) },
-          `Add ${label.toLowerCase().replace(/s$/, "")}`,
-        ),
-      );
+      .map((entry) => ({ ...entry, name: entry.label, part: { key: entry.key, label: entry.label } }));
+    const pieceParts = (key, label, entries, hint) => parts(piece, key, id, label, `${label} for your ${title.toLowerCase()}`, entries, hint);
+    const withPart = (item) => ({ ...item, part: { id: item.id, name: item.name } });
     const rarity = picker("Rarity", RARITIES, (value) => {
       piece.rarity = value;
       piece.effects = [];
@@ -102,9 +108,9 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
         el("button", { type: "button", class: "remove", "aria-label": `Remove ${piece.name || title}`, onclick: () => { draft.pieces.splice(index, 1); draw(); add.querySelector("select").focus(); } }, "Remove"),
       ),
       rarity,
-      piece.rarity === "common" ? null : parts("effects", "Enchantments", enchantments, ({ key, label }) => ({ key, label }), piece.slot === "ring" ? "Rings cannot be changed later. The app looks for a ring that already has these." : "Only enchantments that fit this item type are shown."),
-      parts("gems", "Gems", lookup.items.filter((item) => item.category === "gems"), ({ id: gemId, name: gemName }) => ({ id: gemId, name: gemName })),
-      flag & (2 | 4 | 256 | 7168) ? parts("runes", "Runes", runes, ({ id: runeId, name: runeName }) => ({ id: runeId, name: runeName })) : null,
+      ["common", "any"].includes(piece.rarity) ? null : pieceParts("effects", "Enchantments", enchantments, piece.slot === "ring" ? "Rings cannot be changed later. The app looks for a ring that already has these." : "Only enchantments that fit this item type are shown."),
+      pieceParts("gems", "Gems", lookup.items.filter((item) => item.category === "gems").map(withPart)),
+      flag & (2 | 4 | 256 | 7168) ? pieceParts("runes", "Runes", runes.map(withPart)) : null,
     );
   };
 
@@ -117,10 +123,10 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
   const form = el(
     "form",
     { class: "editor", novalidate: "" },
-    el("h1", {}, build?.id ? "Change build" : "New build"),
     el("label", { class: "field" }, el("span", {}, "Build name"), name),
     list,
     add,
+    allTraits.length ? traits : null,
     error,
     el("div", { class: "actions" }, save, el("button", { type: "button", class: "link", onclick: oncancel }, "Cancel")),
   );
@@ -139,8 +145,46 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
       save.disabled = false;
     }
   });
-  work.replaceChildren(form);
+  const fill = (found) => {
+    Object.assign(draft, found);
+    name.value = draft.name;
+    draw();
+  };
+  work.replaceChildren(el("h1", {}, build?.id ? "Change build" : "New build"), ...(build?.id ? [] : [linkForm(fill)]), form);
   draw();
+}
+
+function linkForm(onfill) {
+  const link = el("input", { type: "text", autocomplete: "off", spellcheck: "false", required: true });
+  const read = el("button", { class: "button", type: "submit" }, "Fill in the build");
+  const result = el("div", { role: "status" });
+  const form = el(
+    "form",
+    { class: "editor link-form", novalidate: "" },
+    el(
+      "p",
+      { class: "lead" },
+      "Find a build on ",
+      el("a", { href: "https://nomuffinsforthewicked.com/builds", target: "_blank", rel: "noreferrer" }, "No Muffins for the Wicked"),
+      ". Choose Open in planner, then Copy build link.",
+    ),
+    el("label", { class: "field" }, el("span", {}, "Paste a No Muffins planner link"), link),
+    read,
+    result,
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    read.disabled = true;
+    try {
+      const { build, notes } = await post("/api/builds/planner-link", { link: link.value });
+      onfill(build);
+      result.replaceChildren(el("p", {}, "The build is filled in. Check it, then save."), ...notes.map((note) => el("p", { class: "group-note" }, note)));
+    } catch (problem) {
+      result.replaceChildren(el("p", { class: "form-error" }, problem.message));
+    }
+    read.disabled = false;
+  });
+  return form;
 }
 
 function equippedPieces() {
