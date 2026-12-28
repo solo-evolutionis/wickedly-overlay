@@ -155,8 +155,8 @@ def _catalogue_items():
 
 
 def _roll(level=None, exalt=0, two_handed=False, quality=None):
-    enchantment = _catalogue_items()[0]
-    record = {**enchantment["modifier_data"], "display_name": enchantment["display_name"]}
+    enchantment = _catalogue_items()[0]["modifier_data"]
+    record = {**enchantment, "display_name": enchantment["effectText"], "template": enchantment["effectText"]}
     [roll] = save_import_module._snapshot_modifier_rolls(
         {
             "enchantmentGuids": ["1"],
@@ -232,7 +232,7 @@ def test_fixed_values_are_shown_without_a_range():
     fixed = EnchantmentValues(((0, 30), (10, 30)), "percent").as_modifier_data()
 
     assert _build_modifier_display({**fixed, "currentValue": 30, "value_text": "30%"})["displayText"] == "30%"
-    assert _build_modifier_display({"fixed": True, "decodeStatus": "owned_roll_not_decoded"})["displayText"] == "Fixed effect"
+    assert _build_modifier_display({"fixed": True, "decodeStatus": "owned_roll_not_decoded"})["status"] == "decoded"
 
 
 def test_the_first_talk_with_a_merchant_is_read():

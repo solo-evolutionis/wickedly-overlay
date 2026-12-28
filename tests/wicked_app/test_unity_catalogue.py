@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from app.wicked_app.unity_catalogue import (
     clean_localized_template,
     normalize_unity_enchantment_record,
@@ -40,8 +38,6 @@ def test_normalize_unity_item_record_resolves_localized_fields_and_icon_path(tmp
         script_class="WeaponStaticDataAsset",
         messages=messages,
         icon_path="assets/catalogue/boarskin-tusk.png",
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
     )
 
     assert item["catalogue_id"] == "local:item:boarskin-tusk"
@@ -58,44 +54,6 @@ def test_normalize_unity_item_record_resolves_localized_fields_and_icon_path(tmp
         "assetGuid:982731936155127218",
     ]
     assert item["modifier_data"]["description"] == "Favored by the Boarskin clan."
-    assert item["source_metadata"]["source"] == "unity-qdb"
-
-
-def test_normalize_unity_item_record_keeps_related_armament_identifiers():
-    item = normalize_unity_item_record(
-        {
-            "m_Name": "boarskinTusk",
-            "AssetGuid": {"Value": 982731936155127218},
-            "ItemNameMsg": {"m_PathID": 101},
-            "DescriptionData": {"Description": {"m_PathID": 102}},
-        },
-        script_class="WeaponStaticDataAsset",
-        messages={
-            101: {
-                "Id": "items.gear.weapons.1Handed.axes.boarskinTusk.Name",
-                "English": "Boarskin Tusk",
-            },
-            102: {
-                "Id": "items.gear.weapons.1Handed.axes.boarskinTusk.Description",
-                "English": "Favored by the Boarskin clan.",
-            },
-        },
-        icon_path="assets/catalogue/boarskin-tusk.png",
-        related_asset_guids={
-            "armamentAssetGuid": "11",
-            "actionSelectionAssetGuid": "22",
-            "colliderAssetGuid": "33",
-        },
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
-    )
-
-    assert item is not None
-    assert item["source_metadata"]["identifiers"] == [
-        "actionSelectionAssetGuid:22",
-        "armamentAssetGuid:11",
-        "colliderAssetGuid:33",
-    ]
 
 
 def test_normalize_unity_item_record_emits_rune_catalogue_row_for_hero_rune_assets(tmp_path):
@@ -121,8 +79,6 @@ def test_normalize_unity_item_record_emits_rune_catalogue_row_for_hero_rune_asse
         script_class="HeroRuneDataAsset",
         messages=messages,
         icon_path="assets/catalogue/lightning-flash.png",
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
     )
 
     assert item["catalogue_id"] == "local:item:lightning-flash"
@@ -138,8 +94,6 @@ def test_normalize_unity_item_record_emits_rune_catalogue_row_for_hero_rune_asse
         "assetGuid:551",
     ]
     assert item["modifier_data"]["description"].startswith("Slot this Rune into")
-    assert item["modifier_data"]["modifierSubtype"] == "equipment-rune"
-    assert item["modifier_data"]["fixed"] is True
 
 
 def test_normalize_unity_item_record_maps_missing_local_item_classes_to_existing_categories(tmp_path):
@@ -188,8 +142,6 @@ def test_normalize_unity_item_record_maps_missing_local_item_classes_to_existing
                 102: {"Id": description_id, "English": f"{display_name} description."},
             },
             icon_path=f"assets/catalogue/{display_name.lower().replace(' ', '-')}.png",
-            source=Path("qdb.bundle"),
-            source_identity="unity:test",
         )
 
         assert item["record_type"] == "item"
@@ -213,19 +165,14 @@ def test_normalize_unity_modifier_record_builds_selectable_enhancement():
         tree,
         script_class="ModifierDataAsset",
         messages=messages,
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
     )
 
     assert item["catalogue_id"] == "local:modifier:physical-damage-increased-modifier-a"
     assert item["record_type"] == "enhancement"
     assert item["display_name"] == "Physical Damage increased by {0}"
-    assert item["category_slug"] == "enchantments"
     assert "physicalDamageIncreasedModifierA" in item["raw_identifiers"]
     assert "enchantments.physicalDamageIncreased.Description" in item["raw_identifiers"]
     assert item["modifier_data"]["template"] == "Physical Damage increased by {0}"
-    assert item["modifier_data"]["facetEffects"] == []
-    assert item["modifier_data"]["displayStatus"] == "catalogue_template_decoded"
 
 
 def test_normalize_unity_modifier_record_adds_range_and_subtype_metadata():
@@ -245,18 +192,13 @@ def test_normalize_unity_modifier_record_adds_range_and_subtype_metadata():
         tree,
         script_class="ModifierDataAsset",
         messages=messages,
-        source=Path("qdb.bundle"),
-        source_identity="unity-qdb:test",
     )
 
     assert record is not None
     assert record["record_type"] == "enhancement"
-    assert record["category_slug"] == "enchantments"
     assert record["modifier_data"]["modifierSubtype"] == "enchantment"
     assert record["modifier_data"]["range"] == {"min": 3.0, "max": 10.0}
     assert record["modifier_data"]["valueKind"] == "percent"
-    assert record["modifier_data"]["polarity"] == "positive"
-    assert record["modifier_data"]["fixed"] is False
 
 
 def test_normalize_unity_modifier_record_classifies_known_facet():
@@ -276,18 +218,10 @@ def test_normalize_unity_modifier_record_classifies_known_facet():
         tree,
         script_class="ModifierDataAsset",
         messages=messages,
-        source=Path("qdb.bundle"),
-        source_identity="unity-qdb:test",
     )
 
     assert record is not None
-    assert record["category_slug"] == "facets"
     assert record["modifier_data"]["modifierSubtype"] == "facet"
-    assert record["modifier_data"]["fixed"] is True
-    assert record["modifier_data"]["facetEffects"] == [
-        {"text": "Stamina Regen increased"},
-        {"text": "Focus Gain reduced"},
-    ]
 
 
 def test_normalize_unity_modifier_record_classifies_keyword_facet_name_ref():
@@ -307,51 +241,11 @@ def test_normalize_unity_modifier_record_classifies_keyword_facet_name_ref():
         tree,
         script_class="ModifierDataAsset",
         messages=messages,
-        source=Path("qdb.bundle"),
-        source_identity="unity-qdb:test",
     )
 
     assert record is not None
     assert record["display_name"] == "Agile"
-    assert record["category_slug"] == "facets"
     assert record["modifier_data"]["modifierSubtype"] == "facet"
-    assert record["modifier_data"]["fixed"] is True
-
-
-def test_normalize_unity_modifier_record_keeps_relation_metadata():
-    messages = {
-        7: {
-            "Id": "enchantments.physicalDamageIncreased.Description",
-            "English": "Physical Damage increased by (3% - 10%)",
-        }
-    }
-    tree = {
-        "m_Name": "physicalDamageIncreasedModifierA",
-        "DescriptionData": {"Description": {"m_PathID": 7}},
-        "AssetGuid": {"Value": 1559287613257208805},
-    }
-
-    record = normalize_unity_modifier_record(
-        tree,
-        script_class="ModifierDataAsset",
-        messages=messages,
-        relation_metadata={
-            "hudIconPathId": -8629548759456904765,
-            "hudIconName": "uiBuffBlade",
-            "keywordAssetPathIds": [4658543459413589638],
-            "keywordAssetNames": ["armorIncreased2"],
-            "viewPathId": -2199254480340835037,
-        },
-        source=Path("qdb.bundle"),
-        source_identity="unity-qdb:test",
-    )
-
-    assert record is not None
-    assert record["modifier_data"]["hudIconPathId"] == -8629548759456904765
-    assert record["modifier_data"]["hudIconName"] == "uiBuffBlade"
-    assert record["modifier_data"]["keywordAssetPathIds"] == [4658543459413589638]
-    assert record["modifier_data"]["keywordAssetNames"] == ["armorIncreased2"]
-    assert record["modifier_data"]["viewPathId"] == -2199254480340835037
 
 
 def test_normalize_unity_enchantment_record_builds_hidden_save_ref():
@@ -360,9 +254,6 @@ def test_normalize_unity_enchantment_record_builds_hidden_save_ref():
             "m_Name": "physicalDamageIncreased",
             "AssetGuid": {"Value": 456},
         },
-        script_class="EnchantmentDataAsset",
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
     )
 
     assert item["catalogue_id"] == "local:enchantment:physical-damage-increased"
@@ -370,27 +261,6 @@ def test_normalize_unity_enchantment_record_builds_hidden_save_ref():
     assert item["display_name"] == "Physical Damage Increased"
     assert item["raw_identifiers"] == ["physicalDamageIncreased", "physical-damage-increased", "assetGuid:456"]
     assert item["modifier_data"]["enchantmentId"] == "physicalDamageIncreased"
-
-
-def test_normalize_unity_enchantment_record_keeps_icon_and_hidden_metadata():
-    item = normalize_unity_enchantment_record(
-        {
-            "m_Name": "coldDamageOnBlock",
-            "AssetGuid": {"Value": 789},
-        },
-        script_class="EnchantmentDataAsset",
-        relation_metadata={
-            "iconPathId": 5981206704312832700,
-            "iconName": "uiHudProgressColdIcon",
-            "hidden": True,
-        },
-        source=Path("qdb.bundle"),
-        source_identity="unity:test",
-    )
-
-    assert item["modifier_data"]["iconPathId"] == 5981206704312832700
-    assert item["modifier_data"]["iconName"] == "uiHudProgressColdIcon"
-    assert item["modifier_data"]["hidden"] is True
 
 
 def test_items_with_the_same_name_stay_separate():

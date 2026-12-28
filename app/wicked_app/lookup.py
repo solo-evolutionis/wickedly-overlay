@@ -21,7 +21,7 @@ def lookup(connection: sqlite3.Connection) -> dict[str, object]:
     rows = connection.execute(
         """
         select catalogue_id, record_type, display_name, category_slug, subcategory, item_type, image_path,
-               raw_identifiers, modifier_data, source_metadata, extraction_status
+               raw_identifiers, modifier_data
         from catalogue_items
         where record_type in ('item', 'rune', 'enhancement')
         order by display_name collate nocase

@@ -215,7 +215,6 @@ def create_app(
         installed_build = installed_build_number(app_settings.game_install)
         with database_lock:
             catalogue_game_build = recorded_game_build(connection, "catalogue")
-            import_game_build = recorded_game_build(connection, "import")
         warnings = []
         if None not in (installed_build, catalogue_game_build) and installed_build != catalogue_game_build:
             warnings.append(
@@ -227,12 +226,10 @@ def create_app(
             "gameInstall": str(app_settings.game_install),
             "gameBuild": installed_build,
             "catalogueBuild": catalogue_game_build,
-            "importBuild": import_game_build,
             "warnings": warnings,
             "overlay": overlay_state(),
             "gameArt": (paths.assets / "ui" / "font-text.otf").is_file(),
             "saveRoot": str(app_settings.save_root) if app_settings.save_root else None,
-            "directories": paths.as_api_dict(),
         }
 
     @app.get("/api/player-items")
@@ -290,7 +287,6 @@ def create_app(
         result = extract_unity_qdb_catalogue(
             bundle_dir,
             assets_root=paths.assets,
-            source_identity="unity-qdb:game-install",
             replace_pictures=_is_other_game_build(),
         )
         if not result.items:
@@ -357,7 +353,7 @@ def create_app(
 
     def read_followed_saves(files: list[Path]) -> None:
         with _write() as writer:
-            had_items = writer.execute("select 1 from owned_items where parser_confidence > 0.9 limit 1").fetchone()
+            had_items = writer.execute("select 1 from owned_items limit 1").fetchone()
             copies = import_saves(writer, files)["copied"]
             if had_items and any(copy["decodedItems"] == 0 for copy in copies):
                 remove_new_copies(copies)
@@ -502,7 +498,6 @@ def create_app(
         build = latest_save_build_or_error()
         selected = select_latest_save_files(build)
         return {
-            "buildDir": str(build),
             "selected": {
                 "characterPath": str(selected.character) if selected.character else None,
                 "realmPath": str(selected.realm) if selected.realm else None,

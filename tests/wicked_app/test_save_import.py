@@ -16,12 +16,12 @@ from app.wicked_app.database import (
     catalogue_item_asset_guid_index,
     connect_database,
     initialize_database,
-    search_owned_items,
+    list_owned_items,
     upsert_catalogue_item,
     upsert_owned_item,
 )
 from app.wicked_app.merchants import Merchants
-from app.wicked_app.player_items import player_items
+from app.wicked_app.player_items import item_card, player_items
 from app.wicked_app.save_import import (
     UnreadableSave,
     import_save_files,
@@ -60,13 +60,12 @@ def _add_sword_and_clay(connection) -> None:
                 "record_type": "item",
                 "display_name": name,
                 "raw_identifiers": [f"assetGuid:{guid}"],
-                "extraction_status": "unity-qdb",
             },
         )
 
 
 def _names(connection) -> list[str]:
-    return [row["catalogue_display_name"] for row in search_owned_items(connection, "")]
+    return [row["catalogue_display_name"] for row in list_owned_items(connection)]
 
 
 def _write_save(tmp_path, name: str, content: bytes):
@@ -83,7 +82,6 @@ def test_import_copies_the_saves_and_never_changes_them(tmp_path):
 
     result = import_save_files(connection, tmp_path / "imports", [character, realm])
 
-    assert result["ownedCandidates"] == 2
     assert (character.read_bytes(), realm.read_bytes()) == (_save(SWORD), _save(CLAY))
     assert all(str(tmp_path / "imports" / "save") in copied["copiedPath"] for copied in result["copied"])
     assert _names(connection) == ["Clay", "Iron Sword"]
@@ -118,10 +116,11 @@ def test_reading_the_same_save_again_gives_the_same_items(tmp_path):
     character = _write_save(tmp_path, "LOCAL_Character_A.cerimal", _save(SWORD))
 
     import_save_files(connection, tmp_path / "imports", [character])
-    second = import_save_files(connection, tmp_path / "imports", [character])
+    [first] = list_owned_items(connection)
+    import_save_files(connection, tmp_path / "imports", [character])
 
-    [row] = search_owned_items(connection, "")
-    assert row["import_run_id"] == second["importRunId"]
+    [second] = list_owned_items(connection)
+    assert second["owned_id"] == first["owned_id"]
 
 
 def test_another_save_replaces_the_items(tmp_path):
@@ -142,11 +141,9 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
 
     def fake_decoded_candidates(*args, **kwargs):
         source_copy = args[0]
-        import_run_id = kwargs["import_run_id"]
         return [
             {
                 "owned_id": "owned:alpha",
-                "import_run_id": import_run_id,
                 "source_file_copy": str(source_copy),
                 "source_location": "Inventory[0]",
                 "raw_identifiers": ["item_alpha"],
@@ -154,12 +151,9 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
                 "catalogue_id": None,
                 "quantity": 1,
                 "modifier_rolls": [],
-                "parser_confidence": 0.9,
-                "notes": "decoded",
             },
             {
                 "owned_id": "owned:beta",
-                "import_run_id": import_run_id,
                 "source_file_copy": str(source_copy),
                 "source_location": "Inventory[1]",
                 "raw_identifiers": ["item_beta"],
@@ -167,8 +161,6 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
                 "catalogue_id": None,
                 "quantity": 1,
                 "modifier_rolls": [],
-                "parser_confidence": 0.9,
-                "notes": "decoded",
             },
         ]
 
@@ -181,9 +173,8 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
     monkeypatch.setattr(save_import_module, "parse_decoded_cerimal_inventory_candidates", fake_decoded_candidates)
     monkeypatch.setattr(save_import_module, "upsert_owned_item", recording_upsert)
 
-    result = import_save_files(connection, tmp_path / "imports", [character])
+    import_save_files(connection, tmp_path / "imports", [character])
 
-    assert result["ownedCandidates"] == 2
     assert commit_flags == [False, False]
     assert connection.execute("select count(*) from owned_items").fetchone()[0] == 2
 
@@ -202,20 +193,17 @@ def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp
             "category_slug": "armor",
             "image_path": "assets/catalogue/mad-brambler-drapings.png",
             "raw_identifiers": ["madBramblerDrapings", f"assetGuid:{item_guid}"],
-            "extraction_status": "unity-qdb",
         },
     )
 
     [candidate] = inventory_snapshot_owned_candidates(
         tmp_path / "character.cerimal",
-        import_run_id="run",
         inventory_items=[
             {
                 "index": 0,
                 "itemPath": "Inventory[0]",
                 "assetGuid": str(item_guid),
                 "level": 12,
-                "creationLevel": 10,
                 "seed": 123456,
                 "rarityNum": 2,
                 "durability": 75,
@@ -246,21 +234,14 @@ def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp
     )
     upsert_owned_item(connection, candidate)
 
-    [row] = search_owned_items(connection, "Mad Brambler", limit=10)
-    assert row["parser_confidence"] == 0.95
+    [row] = list_owned_items(connection)
     assert row["quantity"] == 1
-    assert row["display"]["itemLevel"]["displayText"] == "Item Level 12"
-    assert row["display"]["itemState"]["displayText"] == "Plagued"
-    assert row["raw_fields"]["creationLevel"] == 10
     assert row["raw_fields"]["seed"] == 123456
-    assert row["display"]["stats"]["values"] == {
-        "durability": 75,
-        "stackCount": 1,
-        "slot": 3,
-    }
+    assert row["raw_fields"]["stats"]["values"] == {"slot": 3}
     assert row["modifier_rolls"][0]["qualityNormalized"] == 0.5
     assert row["modifier_rolls"][0]["exaltStacks"] == 4
-    assert row["display"]["modifiers"][0]["displayText"] == "Quality 50%"
+    card = item_card(row)
+    assert (card["level"], card["rarity"], card["place"]) == (12, "plagued", "equipped")
 
 
 def test_an_enchantment_shows_the_text_that_the_game_links_to_its_id(tmp_path):
@@ -285,7 +266,6 @@ def test_an_enchantment_shows_the_text_that_the_game_links_to_its_id(tmp_path):
 
     [candidate] = inventory_snapshot_owned_candidates(
         tmp_path / "character.cerimal",
-        import_run_id="run",
         inventory_items=[{"assetGuid": "1", "enchantmentGuids": ["2", "3"], "enchantmentLevels": [4, 4]}],
         catalogue_asset_guid_items=catalogue_item_asset_guid_index(connection),
         catalogue_asset_guid_enchantments=catalogue_enchantment_asset_guid_index(connection),
@@ -316,7 +296,6 @@ def test_inventory_snapshot_candidates_store_the_text_of_a_trait(tmp_path):
 
     [candidate] = inventory_snapshot_owned_candidates(
         tmp_path / "realm.cerimal",
-        import_run_id="run",
         inventory_items=[
             {
                 "index": 0,
@@ -351,7 +330,6 @@ def test_inventory_snapshot_candidates_store_the_text_of_a_trait(tmp_path):
         ],
     )
 
-    assert candidate["raw_fields"]["traitGuid"] == str(trait_guid)
     assert candidate["modifier_rolls"] == [
         {
             "display_name": "Perfect Dodges grant 4 Kinship.",
@@ -359,7 +337,6 @@ def test_inventory_snapshot_candidates_store_the_text_of_a_trait(tmp_path):
             "polarity": "unknown",
             "fixed": True,
             "raw_identifiers": ["poiseDamageIncreased1", "assetGuid:759202433192314993"],
-            "source_location": "inventory-trait",
             "value_text": None,
             "currentValue": None,
             "decodeStatus": "owned_roll_not_decoded",
@@ -367,20 +344,17 @@ def test_inventory_snapshot_candidates_store_the_text_of_a_trait(tmp_path):
     ]
 
 
-def test_inventory_snapshot_candidates_mark_generated_activity_rewards_diagnostic(tmp_path):
+def test_inventory_snapshot_candidates_mark_generated_activity_rewards(tmp_path):
     item_guid = 379399373590859
 
     [candidate] = inventory_snapshot_owned_candidates(
         tmp_path / "realm.cerimal",
-        import_run_id="run",
         inventory_items=[
             {
                 "index": 73,
                 "itemPath": "ActivitiesRealmSerializedData.ActivityRewardDistributionPersistentStates.$list0[73].GeneratedRandomRewardEntries.$list0[2].Item",
                 "storageKind": "generated_activity_reward",
-                "storageLabel": "Bounty/challenge reward - not owned",
                 "activityGuid": "123",
-                "sourceGuids": ["456"],
                 "assetGuid": str(item_guid),
                 "level": 12,
                 "rarityNum": 2,
@@ -404,12 +378,8 @@ def test_inventory_snapshot_candidates_mark_generated_activity_rewards_diagnosti
         catalogue_asset_guid_enchantments=[],
     )
 
-    assert candidate["parser_confidence"] == 0.2
     assert candidate["raw_fields"]["storageKind"] == "generated_activity_reward"
-    assert candidate["raw_fields"]["storageLabel"] == "Bounty/challenge reward - not owned"
     assert candidate["raw_fields"]["activityGuid"] == "123"
-    assert candidate["raw_fields"]["sourceGuids"] == ["456"]
-    assert "not confirmed owned" in candidate["notes"]
 
 
 def test_inventory_snapshot_candidates_use_item_path_for_owned_instance_identity(tmp_path):
@@ -417,7 +387,6 @@ def test_inventory_snapshot_candidates_use_item_path_for_owned_instance_identity
 
     candidates = inventory_snapshot_owned_candidates(
         tmp_path / "realm.cerimal",
-        import_run_id="run",
         inventory_items=[
             {
                 "index": 3,
@@ -470,7 +439,6 @@ def test_inventory_snapshot_candidates_respect_explicit_zero_index_when_item_pat
 
     candidates = inventory_snapshot_owned_candidates(
         tmp_path / "realm.cerimal",
-        import_run_id="run",
         inventory_items=[
             {
                 "index": 5,
@@ -528,7 +496,6 @@ def test_import_save_files_uses_decoded_cerimal_inventory_snapshot(tmp_path):
             "category_slug": "armor",
             "image_path": "assets/catalogue/mad-brambler-drapings.png",
             "raw_identifiers": ["madBramblerDrapings", f"assetGuid:{item_guid}"],
-            "extraction_status": "unity-qdb",
         },
     )
     upsert_catalogue_item(
@@ -540,7 +507,6 @@ def test_import_save_files_uses_decoded_cerimal_inventory_snapshot(tmp_path):
             "category_slug": "enchantments",
             "raw_identifiers": ["physicalDamageIncreased", f"assetGuid:{enchantment_guid}"],
             "modifier_data": {"enchantmentId": "physicalDamageIncreased"},
-            "extraction_status": "unity-qdb",
         },
     )
     character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
@@ -565,14 +531,11 @@ def test_import_save_files_uses_decoded_cerimal_inventory_snapshot(tmp_path):
         )
     )
 
-    result = import_save_files(connection, tmp_path / "imports", [character])
+    import_save_files(connection, tmp_path / "imports", [character])
 
-    assert result["ownedCandidates"] == 1
-    [row] = search_owned_items(connection, "Mad Brambler", limit=10)
-    assert row["parser_confidence"] == 0.95
-    assert row["display"]["itemLevel"]["displayText"] == "Item Level 12"
-    assert row["display"]["itemState"]["displayText"] == "Plagued"
-    assert row["display"]["stats"]["values"] == {"durability": 75, "stackCount": 1, "slot": 3}
+    [row] = list_owned_items(connection)
+    card = item_card(row)
+    assert (card["level"], card["rarity"], card["place"]) == (12, "plagued", "equipped")
     assert row["modifier_rolls"][0]["qualityNormalized"] == 0.5
 
 
@@ -607,7 +570,6 @@ def test_decoded_cerimal_inventory_candidates_use_zstd_dictionary(tmp_path):
 
     [candidate] = parse_decoded_cerimal_inventory_candidates(
         source,
-        import_run_id="run",
         catalogue_asset_guid_items=[
             {
                 "catalogue_id": "local:item:realm-thing",
@@ -623,7 +585,7 @@ def test_decoded_cerimal_inventory_candidates_use_zstd_dictionary(tmp_path):
     assert candidate["source_location"] == "RealmInventory.Items[0]"
     assert candidate["raw_fields"]["itemLevel"]["value"] == 9
     assert candidate["raw_fields"]["itemState"]["value"] == "legendary"
-    assert candidate["raw_fields"]["stats"]["values"] == {"durability": 88, "stackCount": 2}
+    assert candidate["quantity"] == 2
 
 
 def test_manual_import_rejects_non_cerimal_upload_before_scratch_write(tmp_path):
@@ -706,7 +668,7 @@ def test_manual_import_keeps_same_filename_uploads_distinct(tmp_path):
     )
 
     assert response.status_code == 200
-    clay, sword = search_owned_items(client.app.state.database, "")
+    clay, sword = list_owned_items(client.app.state.database)
     assert (clay["catalogue_display_name"], sword["catalogue_display_name"]) == ("Clay", "Iron Sword")
     assert clay["source_file_copy"] != sword["source_file_copy"]
 
@@ -734,18 +696,15 @@ def test_saves_are_listed_chosen_and_read(tmp_path):
         "/api/imports/select",
         json={"characterPath": str(character), "realmPath": str(realm)},
     )
+    selected_names = _names(client.app.state.database)
     auto_import = client.post("/api/imports/auto")
 
     assert candidates.status_code == 200
-    assert candidates.json()["buildDir"] == str(active_build)
     assert candidates.json()["selected"] == {"characterPath": str(character), "realmPath": str(realm)}
     assert rejected_select.status_code == 400
     assert "active build" in rejected_select.json()["detail"]
-    assert selected_import.status_code == 200
-    assert selected_import.json()["ownedCandidates"] == 2
-    assert auto_import.status_code == 200
-    assert auto_import.json()["ownedCandidates"] == 2
-    assert _names(client.app.state.database) == ["Clay", "Iron Sword"]
+    assert (selected_import.status_code, auto_import.status_code) == (200, 200)
+    assert selected_names == _names(client.app.state.database) == ["Clay", "Iron Sword"]
 
 
 def test_only_the_newest_copy_of_a_save_is_kept(tmp_path):
@@ -765,7 +724,7 @@ def test_only_the_newest_copy_of_a_save_is_kept(tmp_path):
     for _ in range(2):
         assert client.post("/api/imports/auto").status_code == 200
 
-    used = {Path(item["source_file_copy"]) for item in search_owned_items(client.app.state.database, "")}
+    used = {Path(item["source_file_copy"]) for item in list_owned_items(client.app.state.database)}
     assert len(used) == 2
     assert set(copies.iterdir()) == used | {copies / name for name in foreign}
     assert {path.read_bytes() for path in used} == {_save(SWORD), _save(CLAY)}
@@ -794,7 +753,7 @@ def test_a_followed_save_without_items_keeps_the_items_and_their_copy(tmp_path, 
 
     [copy] = (tmp_path / "data").rglob("*.cerimal")
     assert copy.read_bytes() == _save(SWORD)
-    assert [item["source_file_copy"] for item in search_owned_items(client.app.state.database, "")] == [str(copy)]
+    assert [item["source_file_copy"] for item in list_owned_items(client.app.state.database)] == [str(copy)]
 
 
 def test_an_uploaded_save_leaves_one_copy(tmp_path):
@@ -806,7 +765,7 @@ def test_an_uploaded_save_leaves_one_copy(tmp_path):
         assert client.post("/api/imports/manual", files=upload).status_code == 200
 
     [copy] = (tmp_path / "data").rglob("*.cerimal")
-    assert [item["source_file_copy"] for item in search_owned_items(client.app.state.database, "")] == [str(copy)]
+    assert [item["source_file_copy"] for item in list_owned_items(client.app.state.database)] == [str(copy)]
 
 
 def test_uploads_that_version_1_kept_are_removed(tmp_path):
@@ -818,6 +777,17 @@ def test_uploads_that_version_1_kept_are_removed(tmp_path):
     create_app(AppSettings(data_root=tmp_path / "data"))
 
     assert [path.name for path in uploads.rglob("*")] == ["second", "notes.txt"]
+
+
+def test_pictures_that_version_1_kept_are_removed(tmp_path):
+    pictures = tmp_path / "data" / "assets" / "ui"
+    pictures.mkdir(parents=True)
+    for name in ("portrait-filmore.png", "shop-filmore.png", "face-filmore.png", "font-text.otf"):
+        (pictures / name).write_bytes(b"picture")
+
+    create_app(AppSettings(data_root=tmp_path / "data"))
+
+    assert sorted(path.name for path in pictures.iterdir()) == ["face-filmore.png", "font-text.otf"]
 
 
 def test_the_player_is_told_that_a_save_cannot_be_read(tmp_path):
@@ -841,7 +811,6 @@ def test_goods_of_a_closed_shop_are_not_imported(tmp_path, monkeypatch, world_ev
 
     candidates = parse_decoded_cerimal_inventory_candidates(
         source,
-        import_run_id="run",
         catalogue_asset_guid_items=[
             {"catalogue_id": f"local:item:{name}", "display_name": name, "category_slug": "helmets", "asset_guid": guid}
             for guid, name in ((1, "Hat"), (2, "Thumb"))

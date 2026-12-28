@@ -103,10 +103,9 @@ def test_auto_import_decodes_new_layout_with_dictionary_from_the_game(tmp_path, 
     game = _install(tmp_path, metadata=b"text" + dictionary.as_bytes().ljust(112_640, b"\x00") + b"text")
     client = TestClient(create_app(AppSettings(data_root=tmp_path / "data", game_install=game, save_root=root)))
 
-    payload = client.post("/api/imports/auto").json()
+    response = client.post("/api/imports/auto")
 
-    assert payload["decoder"]["cerimalDictionaryLoaded"] is True
-    assert payload["warnings"] == []
+    assert (response.status_code, response.json()["warnings"]) == (200, [])
     assert client.get("/api/status").json()["gameBuild"] == 300
 
 
@@ -123,7 +122,6 @@ def _unity_item(name):
         "display_name": name,
         "category_slug": "armor",
         "raw_identifiers": [name],
-        "extraction_status": "unity-qdb",
     }
 
 
@@ -177,5 +175,5 @@ def test_different_catalogue_and_save_builds_give_a_warning(tmp_path, monkeypatc
     status = client.get("/api/status").json()
 
     assert "build 200" in import_warning and "build 300" in import_warning
-    assert (status["catalogueBuild"], status["importBuild"]) == (200, 300)
+    assert status["catalogueBuild"] == 200
     assert len(status["warnings"]) == 1

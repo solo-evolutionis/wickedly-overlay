@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.wicked_app import api
-from app.wicked_app.database import search_owned_items, upsert_owned_item
+from app.wicked_app.database import list_owned_items, upsert_owned_item
 from app.wicked_app.settings import AppSettings
 from app.wicked_app.unity_catalogue import UnityCatalogueResult
 
@@ -14,7 +14,6 @@ HELM = {
     "category_slug": "armor",
     "image_path": "assets/catalogue/reapers-grimace.png",
     "raw_identifiers": ["reapersGrimace"],
-    "extraction_status": "unity-qdb",
 }
 
 
@@ -54,19 +53,17 @@ def test_your_items_stay_but_lose_their_link_until_the_save_is_read(client, monk
         client.app.state.database,
         {
             "owned_id": "owned:1",
-            "import_run_id": "import:1",
             "source_file_copy": "stash.cerimal",
             "source_location": "stash/0",
             "raw_identifiers": ["reapersGrimace"],
             "catalogue_id": HELM["catalogue_id"],
             "modifier_rolls": [],
-            "parser_confidence": 0.9,
         },
     )
 
     _read_game(client, monkeypatch, HELM)
 
-    [item] = search_owned_items(client.app.state.database, "")
+    [item] = list_owned_items(client.app.state.database)
     assert item["catalogue_id"] is None
 
 

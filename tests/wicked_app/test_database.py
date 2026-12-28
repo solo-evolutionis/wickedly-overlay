@@ -7,14 +7,38 @@ import pytest
 
 from app.wicked_app.api import create_app
 from app.wicked_app.database import (
-    DEFAULT_CATEGORIES,
     connect_database,
     initialize_database,
-    search_owned_items,
+    list_owned_items,
     upsert_catalogue_item,
     upsert_owned_item,
 )
+from app.wicked_app.owned_display import _build_modifier_display
 from app.wicked_app.settings import AppSettings
+
+
+def _add_item(connection, slug: str, name: str, category: str, **owned) -> None:
+    upsert_catalogue_item(
+        connection,
+        {
+            "catalogue_id": f"local:item:{slug}",
+            "record_type": "item",
+            "display_name": name,
+            "category_slug": category,
+            "image_path": f"assets/catalogue/{slug}.png",
+            "raw_identifiers": [slug],
+        },
+    )
+    upsert_owned_item(
+        connection,
+        {
+            "owned_id": f"owned:{slug}",
+            "source_file_copy": "Eldrith_Character.cerimal",
+            "source_location": f"Inventory[{slug}]",
+            "catalogue_id": f"local:item:{slug}",
+            **owned,
+        },
+    )
 
 
 def test_initialize_database_accepts_plain_sqlite_connection(tmp_path):
@@ -22,7 +46,7 @@ def test_initialize_database_accepts_plain_sqlite_connection(tmp_path):
 
     initialize_database(connection)
 
-    assert connection.execute("select count(*) from item_categories").fetchone()[0] == len(DEFAULT_CATEGORIES)
+    assert list_owned_items(connection) == []
 
 
 def test_foreign_keys_are_enforced(tmp_path):
@@ -30,17 +54,7 @@ def test_foreign_keys_are_enforced(tmp_path):
     initialize_database(connection)
 
     with pytest.raises(sqlite3.IntegrityError):
-        upsert_catalogue_item(
-            connection,
-            {
-                "catalogue_id": "bad:missing-category",
-                "record_type": "item",
-                "display_name": "Bad Item",
-                "category_slug": "missing-category",
-                "raw_identifiers": ["bad_item"],
-                "extraction_status": "raw-candidate",
-            },
-        )
+        _add_item(connection, "helm", "Abyss Helm", "armor", catalogue_id="local:item:not-in-the-catalogue")
 
 
 def test_connect_database_sets_busy_timeout(tmp_path):
@@ -59,12 +73,9 @@ def test_upsert_catalogue_item_refreshes_mutable_fields(tmp_path):
         "category_slug": "weapons",
         "subcategory": "old-subcategory",
         "item_type": "old-type",
-        "equipment_slot": "old-slot",
         "image_path": "old.png",
         "raw_identifiers": ["old_weapon"],
         "modifier_data": {"old": True},
-        "source_metadata": {"source": "first"},
-        "extraction_status": "raw-candidate",
     }
     second = {
         **first,
@@ -72,12 +83,9 @@ def test_upsert_catalogue_item_refreshes_mutable_fields(tmp_path):
         "display_name": "New Weapon",
         "subcategory": "new-subcategory",
         "item_type": "new-type",
-        "equipment_slot": "new-slot",
         "image_path": "new.png",
         "raw_identifiers": ["new_weapon"],
         "modifier_data": {"new": True},
-        "source_metadata": {"source": "second"},
-        "extraction_status": "extracted",
     }
 
     upsert_catalogue_item(connection, first)
@@ -88,264 +96,38 @@ def test_upsert_catalogue_item_refreshes_mutable_fields(tmp_path):
     assert row["display_name"] == "New Weapon"
     assert row["subcategory"] == "new-subcategory"
     assert row["item_type"] == "new-type"
-    assert row["equipment_slot"] == "new-slot"
     assert row["image_path"] == "new.png"
     assert json.loads(row["raw_identifiers"]) == ["new_weapon"]
     assert json.loads(row["modifier_data"]) == {"new": True}
-    assert json.loads(row["source_metadata"]) == {"source": "second"}
-    assert row["extraction_status"] == "extracted"
 
 
-def test_search_owned_items_finds_a_name_and_tells_the_source(tmp_path):
+def test_owned_items_are_sorted_by_name_and_know_their_catalogue_row_and_source(tmp_path):
     connection = connect_database(tmp_path / "wicked.sqlite3")
     initialize_database(connection)
-    for catalogue_id, name, category in (
-        ("local:item:helm", "Abyss Helm", "armor"),
-        ("local:item:ring", "Abyss Ring", "rings"),
-    ):
-        upsert_catalogue_item(
-            connection,
-            {
-                "catalogue_id": catalogue_id,
-                "record_type": "item",
-                "display_name": name,
-                "category_slug": category,
-                "image_path": f"assets/catalogue/{catalogue_id.split(':')[-1]}.png",
-                "raw_identifiers": [catalogue_id],
-                "extraction_status": "unity-qdb",
-            },
-        )
-    for owned_id, catalogue_id, source, state in (
-        ("owned:helm", "local:item:helm", "Eldrith_Character.cerimal", "unique"),
-        ("owned:ring", "local:item:ring", "The_Haven_Realm.cerimal", "normal"),
-    ):
-        upsert_owned_item(
-            connection,
-            {
-                "owned_id": owned_id,
-                "import_run_id": "run",
-                "source_file_copy": source,
-                "source_location": owned_id,
-                "raw_identifiers": [catalogue_id],
-                "raw_fields": {"itemState": {"status": "decoded", "value": state}},
-                "catalogue_id": catalogue_id,
-                "parser_confidence": 0.95,
-            },
-        )
+    _add_item(connection, "ring", "Abyss Ring", "rings", source_file_copy="The_Haven_Realm.cerimal")
+    _add_item(connection, "helm", "Abyss Helm", "armor")
 
-    rows = search_owned_items(connection, "Abyss Helm")
+    fields = ("catalogue_display_name", "catalogue_category_slug", "catalogue_image_path", "source_kind")
 
-    assert [row["owned_id"] for row in rows] == ["owned:helm"]
-    assert rows[0]["source_kind"] == "character"
+    assert [tuple(item[field] for field in fields) for item in list_owned_items(connection)] == [
+        ("Abyss Helm", "armor", "assets/catalogue/helm.png", "character"),
+        ("Abyss Ring", "rings", "assets/catalogue/ring.png", "realm"),
+    ]
 
 
-def test_search_owned_items_includes_display_for_pending_rolls_and_missing_item_metadata(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:pantlers-trousers",
-            "record_type": "item",
-            "display_name": "Pantler's Trousers",
-            "category_slug": "armor",
-            "image_path": "assets/catalogue/pantlers-trousers.png",
-            "raw_identifiers": ["pantlersTrousers"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:pants",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "slot:8",
-            "raw_identifiers": ["pantlersTrousers"],
-            "raw_fields": {},
-            "catalogue_id": "local:item:pantlers-trousers",
-            "modifier_rolls": [
-                {
-                    "display_name": "Stamina Regen increased by {0}",
-                    "range": {"min": 3.0, "max": 10.0},
-                    "valueKind": "percent",
-                }
-            ],
-            "parser_confidence": 0.8,
-        },
-    )
+@pytest.mark.parametrize(
+    ("roll", "status", "text", "limits"),
+    [
+        ({"range": {"min": 3.0, "max": 10.0}, "valueKind": "percent"}, "owned_roll_not_decoded", "", "3%-10%"),
+        ({"qualityNormalized": 0.9}, "decoded_quality", "Quality 90%", None),
+    ],
+    ids=["a range without a value", "a quality without a range"],
+)
+def test_a_roll_shows_what_is_known(roll, status, text, limits):
+    shown = _build_modifier_display(roll)
 
-    rows = search_owned_items(connection, "Pantler", limit=10)
-
-    assert [row["owned_id"] for row in rows] == ["owned:pants"]
-    display = rows[0]["display"]
-    assert display["itemLevel"]["status"] == "item_level_not_decoded"
-    assert display["itemLevel"]["displayText"] == "Item level not decoded yet"
-    assert display["itemState"]["status"] == "item_state_not_decoded"
-    assert display["itemState"]["displayText"] == "Item state not decoded yet"
-    assert display["stats"]["status"] == "stats_not_decoded"
-    assert display["stats"]["displayText"] == "Stats not decoded yet"
-    modifier = display["modifiers"][0]
-    assert modifier["status"] == "owned_roll_not_decoded"
-    assert modifier["currentValue"] is None
-    assert modifier["range"]["displayText"] == "3%-10%"
-    assert modifier["displayText"] == "Owned roll not decoded yet; catalogue range 3%-10%"
-
-
-def test_search_owned_items_includes_decoded_legendary_item_state_in_display(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:reapers-grimace",
-            "record_type": "item",
-            "display_name": "Reaper's Grimace",
-            "category_slug": "armor",
-            "image_path": "assets/catalogue/reapers-grimace.png",
-            "raw_identifiers": ["reapersGrimace"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:grimace",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "slot:1",
-            "raw_identifiers": ["reapersGrimace"],
-            "raw_fields": {"itemState": "unique"},
-            "catalogue_id": "local:item:reapers-grimace",
-            "parser_confidence": 0.9,
-        },
-    )
-
-    rows = search_owned_items(connection, "Reaper", limit=10)
-
-    assert [row["owned_id"] for row in rows] == ["owned:grimace"]
-    assert rows[0]["display"]["itemState"]["status"] == "decoded"
-    assert rows[0]["display"]["itemState"]["kind"] == "legendary"
-    assert rows[0]["display"]["itemState"]["displayText"] == "Legendary"
-
-
-def test_search_owned_items_displays_explicitly_decoded_level_state_and_stats(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:reapers-grimace",
-            "record_type": "item",
-            "display_name": "Reaper's Grimace",
-            "category_slug": "armor",
-            "image_path": "assets/catalogue/reapers-grimace.png",
-            "raw_identifiers": ["reapersGrimace"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:grimace",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "slot:1",
-            "raw_identifiers": ["reapersGrimace"],
-            "raw_fields": {
-                "itemLevel": {"status": "decoded", "value": 17},
-                "itemState": {"status": "decoded", "value": "unique"},
-                "stats": {"status": "decoded", "values": {"armor": 42, "poise": 7}},
-            },
-            "catalogue_id": "local:item:reapers-grimace",
-            "parser_confidence": 0.9,
-        },
-    )
-
-    rows = search_owned_items(connection, "Reaper", limit=10)
-
-    display = rows[0]["display"]
-    assert display["itemLevel"] == {"status": "decoded", "value": 17, "displayText": "Item Level 17"}
-    assert display["itemState"]["kind"] == "legendary"
-    assert display["stats"] == {"status": "decoded", "values": {"armor": 42, "poise": 7}, "displayText": None}
-
-
-def test_search_owned_items_matches_trusted_rows_by_catalogue_category_text(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:boarskin-tusk",
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "subcategory": "1Handed / axes",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["boarskinTusk"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:trusted",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "Inventory[0]",
-            "raw_identifiers": ["assetGuid:982731936155127218"],
-            "catalogue_id": "local:item:boarskin-tusk",
-            "raw_fields": {"itemPath": "Inventory[0]", "storageKind": "character"},
-            "parser_confidence": 0.95,
-            "notes": "Decoded CERIMAL item instance.",
-        },
-    )
-
-    rows = search_owned_items(connection, "weapons", limit=10)
-
-    assert [row["owned_id"] for row in rows] == ["owned:trusted"]
-    assert rows[0]["catalogue_category_slug"] == "weapons"
-    assert rows[0]["catalogue_subcategory"] == "1Handed / axes"
-
-
-def test_owned_display_keeps_quality_when_no_range_exists(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:scraps-of-reality",
-            "record_type": "item",
-            "display_name": "Scraps of Reality",
-            "category_slug": "rings",
-            "image_path": "assets/catalogue/scraps-of-reality.png",
-            "raw_identifiers": ["scrapsOfReality"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:trinket",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "slot:6",
-            "raw_identifiers": ["scrapsOfReality"],
-            "catalogue_id": "local:item:scraps-of-reality",
-            "modifier_rolls": [
-                {
-                    "display_name": "Oddly Weird by {0}",
-                    "qualityNormalized": 0.9,
-                }
-            ],
-            "parser_confidence": 0.95,
-        },
-    )
-
-    rows = search_owned_items(connection, "")
-    matched = rows[0]["display"]["modifiers"][0]
-    assert matched["status"] == "decoded_quality"
-    assert matched["displayText"] == "Quality 90%"
+    assert (shown["status"], shown["displayText"], shown["currentValue"]) == (status, text, None)
+    assert (shown["range"] or {}).get("displayText") == limits
 
 
 def test_app_exposes_database_lock_and_closes_connection(tmp_path):
@@ -381,22 +163,50 @@ def test_owned_source_kind_preserves_vendor_and_rewards(tmp_path):
     assert owned_source_kind("The_Haven_Realm.cerimal", {}) == "realm"
 
 
-def test_a_database_of_version_1_loses_its_old_tables_and_gives_the_space_back(tmp_path):
+TABLES_OF_VERSION_1 = """
+    create table item_categories (slug text primary key, display_name text not null, group_name text not null);
+    create table catalogue_items (
+        catalogue_id text primary key, record_type text not null, display_name text not null, category_slug text,
+        subcategory text, item_type text, equipment_slot text, image_path text,
+        raw_identifiers text not null default '[]', modifier_data text not null default '{}',
+        source_metadata text not null default '{}', extraction_status text not null, search_text text not null,
+        foreign key(category_slug) references item_categories(slug)
+    );
+    create table owned_items (
+        owned_id text primary key, import_run_id text not null, source_file_copy text not null,
+        source_location text not null, raw_identifiers text not null default '[]',
+        raw_fields text not null default '{}', catalogue_id text, quantity integer,
+        modifier_rolls text not null default '[]', parser_confidence real not null,
+        notes text not null default '', search_text text not null,
+        foreign key(catalogue_id) references catalogue_items(catalogue_id)
+    );
+    create index idx_owned_items_catalogue_id on owned_items(catalogue_id);
+    create index idx_catalogue_items_record_category_name on catalogue_items(record_type, category_slug, display_name);
+    create table catalogue_local_fact (
+        catalogue_id text references catalogue_items(catalogue_id) on delete cascade, metadata text
+    );
+    create table catalogue_enchantment_modifier_bridge (
+        enchantment_catalogue_id text references catalogue_items(catalogue_id) on delete cascade
+    );
+    create table builds (id integer primary key, name text not null, pieces text not null, active integer not null default 0);
+
+    insert into item_categories values ('armor', 'Armor', 'Equipment');
+    insert into catalogue_items (catalogue_id, record_type, display_name, category_slug, extraction_status, search_text)
+    values ('category:armor', 'category', 'Armor', 'armor', 'seeded', ''),
+           ('local:item:helm', 'item', 'Abyss Helm', 'armor', 'unity-qdb', '');
+    insert into owned_items (owned_id, import_run_id, source_file_copy, source_location, raw_fields, catalogue_id, quantity, parser_confidence, search_text)
+    values ('owned:helm', 'run', 'Character.cerimal', 'Inventory[0]', '{"seed": 5}', 'local:item:helm', 2, 0.95, ''),
+           ('owned:guess', 'run', 'Realm.cerimal', 'PersistentItemInstance@byte:12', '{}', 'local:item:helm', 1, 0.5, ''),
+           ('owned:old-guess', 'run', 'Realm.cerimal', 'byte:1', '{}', 'local:item:helm', 1, 0.5, '');
+    insert into builds (name, pieces) values ('Bleed', '[]');
+"""
+
+
+def test_a_database_of_version_1_keeps_the_items_and_loses_the_rest(tmp_path):
     path = tmp_path / "wicked.sqlite3"
     connection = connect_database(path)
-    initialize_database(connection)
-    connection.executescript(
-        """
-        create table catalogue_local_fact (
-            catalogue_id text references catalogue_items(catalogue_id) on delete cascade, metadata text
-        );
-        create table catalogue_enchantment_modifier_bridge (
-            enchantment_catalogue_id text references catalogue_items(catalogue_id) on delete cascade
-        );
-        """
-    )
+    connection.executescript(TABLES_OF_VERSION_1)
     connection.executemany("insert into catalogue_local_fact values ('category:armor', ?)", [("x" * 1000,)] * 1000)
-    connection.execute("insert into builds (name, pieces) values ('Bleed', '[]')")
     connection.commit()
     connection.close()
     old_size = path.stat().st_size
@@ -404,8 +214,22 @@ def test_a_database_of_version_1_loses_its_old_tables_and_gives_the_space_back(t
     connection = connect_database(path)
     initialize_database(connection)
 
-    tables = {row["name"] for row in connection.execute("select name from sqlite_master where type = 'table'")}
-    assert not tables & {"catalogue_local_fact", "catalogue_enchantment_modifier_bridge"}
+    [item] = list_owned_items(connection)
+    assert (item["owned_id"], item["catalogue_display_name"], item["quantity"]) == ("owned:helm", "Abyss Helm", 2)
+    assert item["raw_fields"] == {"seed": 5}
     assert connection.execute("select name from builds").fetchone()["name"] == "Bleed"
+    assert _schema(connection) == _schema(_new_database(tmp_path / "new.sqlite3"))
+    assert connection.execute("pragma foreign_key_check").fetchall() == []
     connection.close()
     assert path.stat().st_size < old_size / 2
+
+
+def _new_database(path):
+    connection = connect_database(path)
+    initialize_database(connection)
+    return connection
+
+
+def _schema(connection) -> dict[str, list[str]]:
+    names = [row["name"] for row in connection.execute("select name from sqlite_master where name not like 'sqlite_%'")]
+    return {name: [column["name"] for column in connection.execute(f"pragma table_info({name})")] for name in names}

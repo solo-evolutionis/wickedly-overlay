@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import uuid
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +9,6 @@ from .database import (
     catalogue_enchantment_asset_guid_index,
     catalogue_item_asset_guid_index,
     merchant_sources,
-    record_game_build,
     replace_class_progress,
     recorded_game_build,
     upsert_owned_item,
@@ -30,10 +28,6 @@ from .item_history import record_item_history
 from .game_build import find_save_dictionary, save_build_number
 
 
-DECODED_INVENTORY_NOTE = "Decoded CERIMAL item instance."
-GENERATED_ACTIVITY_REWARD_NOTE = (
-    "Decoded bounty/challenge reward entry; item is not confirmed owned inventory/storage."
-)
 SAVE_IMPORT_MAX_BYTES = 25_000_000
 QUALITY_DIVISOR = 281_470_681_808_896
 QUALITY_FIXED_ONE = 65_536
@@ -57,7 +51,6 @@ def _owned_id(source_identity: Path | str, identifier: str, position: object) ->
 def inventory_snapshot_owned_candidates(
     source_copy: Path,
     *,
-    import_run_id: str,
     inventory_items: list[dict[str, Any]],
     catalogue_asset_guid_items: list[dict[str, object]],
     catalogue_asset_guid_enchantments: list[dict[str, object]],
@@ -79,41 +72,29 @@ def inventory_snapshot_owned_candidates(
         if index is None:
             index = fallback_index
         item_path = str(snapshot.get("itemPath") or f"Inventory[{index}]")
-        identifier = f"assetGuid:{asset_guid}"
+        slot = _int_or_none(snapshot.get("slotNum"))
         raw_fields = {
             "asset_guid": asset_guid,
-            "source_file_name": source_copy.name,
             "itemPath": item_path,
-            "rarityNum": snapshot.get("rarityNum"),
             "itemLevel": {"status": "decoded", "value": snapshot.get("level")},
             "itemState": {"status": "decoded", "value": _rarity_state(snapshot.get("rarityNum"))},
-            "stats": {"status": "decoded", "values": _inventory_stats(snapshot)},
+            "stats": {"status": "decoded", "values": {} if slot is None or slot < 0 else {"slot": slot}},
         }
         if storage_kind := str(snapshot.get("storageKind") or ""):
             raw_fields["storageKind"] = storage_kind
-        if storage_label := str(snapshot.get("storageLabel") or ""):
-            raw_fields["storageLabel"] = storage_label
         raw_fields.update(snapshot.get("source") or {})
         if activity_guid := str(snapshot.get("activityGuid") or ""):
             raw_fields["activityGuid"] = activity_guid
-        if source_guids := snapshot.get("sourceGuids"):
-            raw_fields["sourceGuids"] = source_guids
-        if (creation_level := _int_or_none(snapshot.get("creationLevel"))) is not None:
-            raw_fields["creationLevel"] = creation_level
         if (seed := _int_or_none(snapshot.get("seed"))) is not None:
             raw_fields["seed"] = seed
         for field, key in (("potential", "potential"), ("gemSlots", "gemSlots"), ("reRollCount", "reRollCount"), ("gemGuids", "gems"), ("runeGuids", "runes")):
             if value := snapshot.get(field):
                 raw_fields[key] = value
-        if trait_guid := _int_or_none(snapshot.get("traitGuid")):
-            raw_fields["traitGuid"] = str(trait_guid)
         candidates.append(
             {
-                "owned_id": _owned_id(stable_source_identity, identifier, item_path),
-                "import_run_id": import_run_id,
+                "owned_id": _owned_id(stable_source_identity, f"assetGuid:{asset_guid}", item_path),
                 "source_file_copy": str(source_copy),
                 "source_location": item_path,
-                "raw_identifiers": [identifier],
                 "raw_fields": raw_fields,
                 "catalogue_id": str(catalogue_id),
                 "quantity": _int_or_none(snapshot.get("stackCount")),
@@ -125,8 +106,6 @@ def inventory_snapshot_owned_candidates(
                     ),
                     *_snapshot_trait_rolls(snapshot, enchantments_by_guid),
                 ],
-                "parser_confidence": _snapshot_parser_confidence(snapshot),
-                "notes": _snapshot_note(snapshot),
             }
         )
 
@@ -136,7 +115,6 @@ def inventory_snapshot_owned_candidates(
 def parse_decoded_cerimal_inventory_candidates(
     source_copy: Path,
     *,
-    import_run_id: str,
     catalogue_asset_guid_items: list[dict[str, object]],
     catalogue_asset_guid_enchantments: list[dict[str, object]],
     source_identity: Path | str | None = None,
@@ -162,7 +140,6 @@ def parse_decoded_cerimal_inventory_candidates(
 
     return inventory_snapshot_owned_candidates(
         source_copy,
-        import_run_id=import_run_id,
         inventory_items=inventory_items,
         catalogue_asset_guid_items=catalogue_asset_guid_items,
         catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
@@ -233,31 +210,6 @@ def _rarity_state(rarity_num: Any) -> str | None:
     return RARITY_STATES.get(_int_or_none(rarity_num))
 
 
-def _inventory_stats(snapshot: dict[str, Any]) -> dict[str, int]:
-    stats: dict[str, int] = {}
-    for source_key, display_key in (
-        ("durability", "durability"),
-        ("stackCount", "stackCount"),
-        ("slotNum", "slot"),
-    ):
-        value = _int_or_none(snapshot.get(source_key))
-        if value is not None and value >= 0:
-            stats[display_key] = value
-    return stats
-
-
-def _snapshot_parser_confidence(snapshot: dict[str, Any]) -> float:
-    if snapshot.get("storageKind") == "generated_activity_reward":
-        return 0.2
-    return 0.95
-
-
-def _snapshot_note(snapshot: dict[str, Any]) -> str:
-    if snapshot.get("storageKind") == "generated_activity_reward":
-        return GENERATED_ACTIVITY_REWARD_NOTE
-    return DECODED_INVENTORY_NOTE
-
-
 def _snapshot_modifier_rolls(
     snapshot: dict[str, Any],
     enchantments_by_guid: dict[int, dict[str, object]],
@@ -273,7 +225,7 @@ def _snapshot_modifier_rolls(
         if enchantment is None:
             continue
         roll = {
-            **_text_roll(enchantment, f"inventory-enchantment:{index}"),
+            **_text_roll(enchantment),
             "exaltStacks": _int_or_none(_at(exalt_stacks, index)),
         }
         level, quality = _int_or_none(_at(levels, index)), _at(qualities, index)
@@ -294,10 +246,10 @@ def _snapshot_trait_rolls(
     enchantments_by_guid: dict[int, dict[str, object]],
 ) -> list[dict[str, object]]:
     trait = enchantments_by_guid.get(_int_or_none(snapshot.get("traitGuid")))
-    return [] if trait is None else [_text_roll(trait, "inventory-trait")]
+    return [] if trait is None else [_text_roll(trait)]
 
 
-def _text_roll(enchantment: dict[str, object], source_location: str) -> dict[str, object]:
+def _text_roll(enchantment: dict[str, object]) -> dict[str, object]:
     template = enchantment.get("template")
     return {
         "display_name": enchantment.get("display_name"),
@@ -305,7 +257,6 @@ def _text_roll(enchantment: dict[str, object], source_location: str) -> dict[str
         "polarity": infer_polarity(template),
         "fixed": bool(template) and "{" not in template,
         "raw_identifiers": enchantment.get("raw_identifiers"),
-        "source_location": source_location,
         "value_text": None,
         "currentValue": None,
         "decodeStatus": "owned_roll_not_decoded",
@@ -316,13 +267,9 @@ def _quality_fields(raw_quality: Any) -> dict[str, object]:
     raw = _int_or_none(raw_quality) or 0
     fixed = raw // QUALITY_DIVISOR if raw else 0
     normalized = min(1.0, fixed / QUALITY_FIXED_ONE) if fixed else 0.0
-    percent = round(normalized * 100, 2)
     return {
-        "qualityRaw": str(raw),
-        "qualityFixed": fixed,
         "qualityNormalized": normalized,
-        "qualityPercent": percent,
-        "value_text": f"Quality {percent:g}%",
+        "value_text": f"Quality {round(normalized * 100, 2):g}%",
         "decodeStatus": "decoded",
     }
 
@@ -354,7 +301,6 @@ def import_save_files(
     *,
     game_install: Path | None = None,
 ) -> dict[str, object]:
-    import_run_id = f"save-import:{uuid.uuid4()}"
     copied_payload: list[dict[str, object]] = []
     owned_candidates: list[dict[str, object]] = []
     catalogue_asset_guid_items = catalogue_item_asset_guid_index(connection)
@@ -384,14 +330,11 @@ def import_save_files(
                 {
                     "originalPath": str(copied.original_path),
                     "copiedPath": str(copied.copied_path),
-                    "sizeBytes": copied.size_bytes,
-                    "sourceKind": copied.source_kind,
                 }
             )
 
             decoded_candidates = parse_decoded_cerimal_inventory_candidates(
                 copied.copied_path,
-                import_run_id=import_run_id,
                 catalogue_asset_guid_items=catalogue_asset_guid_items,
                 catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
                 source_identity=source_identity,
@@ -404,7 +347,6 @@ def import_save_files(
         remove_new_copies(copied_payload)
         raise
 
-    record_game_build(connection, "import", save_build)
     connection.execute("delete from owned_items")
     for copied in copied_payload:
         if progress := _class_progress(Path(copied["copiedPath"]), cerimal_dictionary):
@@ -415,16 +357,7 @@ def import_save_files(
     record_item_history(connection, files, max(path.stat().st_mtime for path in files))
     connection.commit()
 
-    return {
-        "importRunId": import_run_id,
-        "copied": copied_payload,
-        "ownedCandidates": len(owned_candidates),
-        "decoder": {
-            "cerimalDictionaryLoaded": cerimal_dictionary is not None,
-            "decodedCandidates": len(owned_candidates),
-        },
-        "warnings": warnings,
-    }
+    return {"copied": copied_payload, "warnings": warnings}
 
 
 def remove_new_copies(copied_payload: list[dict[str, object]]) -> None:

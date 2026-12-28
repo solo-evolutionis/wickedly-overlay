@@ -106,7 +106,6 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
         effects = [_effect_need(piece, base, effect, cards, base_ids, donors.get((index, effect["key"]))) for effect in piece["effects"]]
         better = _better_copies(piece, base, cards, base_ids)
         needs = {
-            "slotName": slot_name,
             "name": piece.get("name") or f"Any {slot_name.lower()}",
             "base": _base_need(piece, base),
             "effects": effects,

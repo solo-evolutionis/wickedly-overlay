@@ -9,11 +9,8 @@ from .game_build import BUNDLE_PATTERNS, find_bundles
 from .game_ui import PictureWriter, export_game_ui, export_merchant_faces
 from .modifier_metadata import (
     classify_modifier_subtype,
-    infer_polarity,
     infer_value_kind,
-    is_effectively_fixed_modifier,
     parse_value_range,
-    split_facet_effects,
 )
 
 
@@ -52,11 +49,6 @@ CHARACTER_CLASS_CLASSES = {"CharacterClassDataAsset", "CharacterClassTraitDataAs
 TAG_PATTERN = re.compile(r"<[^>]+>|\[/?!?s?[A-Za-z]*\]|\[[A-Za-z0-9]+\]")
 SPACE_PATTERN = re.compile(r"\s+")
 CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-ARMAMENT_FAMILY_CLASS_NAMES = (
-    "ArmamentDataAsset",
-    "ArmamentActionSelectionDataAsset",
-    "WeaponColliderDataAsset",
-)
 
 READ_CLASSES = {
     *ITEM_CLASSES,
@@ -64,7 +56,6 @@ READ_CLASSES = {
     *ENCHANTMENT_CLASSES,
     *ACTIVITY_CLASSES,
     *CHARACTER_CLASS_CLASSES,
-    *ARMAMENT_FAMILY_CLASS_NAMES,
 }
 
 
@@ -112,69 +103,6 @@ def _unity_slug(value: str) -> str:
 
 def _dedupe(values: list[str]) -> list[str]:
     return list(dict.fromkeys(value for value in values if value))
-
-
-def _object_name_from_path_id(object_by_path_id: dict[int, Any], path_id: int | None) -> str | None:
-    if path_id is None:
-        return None
-    obj = object_by_path_id.get(path_id)
-    if obj is None:
-        return None
-    try:
-        tree = obj.read_typetree()
-    except Exception:
-        try:
-            data = obj.read()
-        except Exception:
-            return None
-        name = getattr(data, "m_Name", None)
-    else:
-        name = tree.get("m_Name")
-    text = str(name or "").strip()
-    return text or None
-
-
-def _modifier_relation_metadata(tree: dict[str, Any], object_by_path_id: dict[int, Any]) -> dict[str, object]:
-    metadata: dict[str, object] = {}
-    hud_icon_path_id = _ref_path_id(tree.get("HUDIcon"))
-    if hud_icon_path_id is not None:
-        metadata["hudIconPathId"] = hud_icon_path_id
-        hud_icon_name = _object_name_from_path_id(object_by_path_id, hud_icon_path_id)
-        if hud_icon_name:
-            metadata["hudIconName"] = hud_icon_name
-    keyword_refs = tree.get("KeywordDataAssets")
-    if isinstance(keyword_refs, list) and keyword_refs:
-        keyword_path_ids = [path_id for path_id in (_ref_path_id(ref) for ref in keyword_refs) if path_id is not None]
-        if keyword_path_ids:
-            metadata["keywordAssetPathIds"] = keyword_path_ids
-            keyword_names = _dedupe(
-                [
-                    _object_name_from_path_id(object_by_path_id, path_id) or ""
-                    for path_id in keyword_path_ids
-                ]
-            )
-            if keyword_names:
-                metadata["keywordAssetNames"] = keyword_names
-    view_path_id = _ref_path_id(tree.get("View"))
-    if view_path_id is not None:
-        metadata["viewPathId"] = view_path_id
-        view_name = _object_name_from_path_id(object_by_path_id, view_path_id)
-        if view_name:
-            metadata["viewName"] = view_name
-    return metadata
-
-
-def _enchantment_relation_metadata(tree: dict[str, Any], object_by_path_id: dict[int, Any]) -> dict[str, object]:
-    metadata: dict[str, object] = {}
-    icon_path_id = _ref_path_id(tree.get("Icon"))
-    if icon_path_id is not None:
-        metadata["iconPathId"] = icon_path_id
-        icon_name = _object_name_from_path_id(object_by_path_id, icon_path_id)
-        if icon_name:
-            metadata["iconName"] = icon_name
-    if bool(tree.get("Hidden")):
-        metadata["hidden"] = True
-    return metadata
 
 
 def _category_for_item(script_class: str, localization_id: str) -> str | None:
@@ -248,9 +176,6 @@ def normalize_unity_item_record(
     script_class: str,
     messages: dict[int, dict[str, Any]],
     icon_path: str | None,
-    related_asset_guids: dict[str, str] | None = None,
-    source: Path,
-    source_identity: str,
 ) -> dict[str, object] | None:
     name_msg = _message(messages, _ref_path_id(tree.get("ItemNameMsg")))
     description_msg = _message(messages, _ref_path_id(tree.get("DescriptionData", {}).get("Description")))
@@ -274,28 +199,6 @@ def normalize_unity_item_record(
     is_rune = script_class == "HeroRuneDataAsset"
     record_type = "rune" if is_rune else "item"
     category_slug = "runes" if is_rune else _category_for_item(script_class, name_id)
-    modifier_data = {
-        "description": description,
-        "localizationId": name_id,
-        "descriptionId": description_id,
-        "unityClass": script_class,
-    }
-    if is_rune:
-        modifier_data["modifierSubtype"] = "equipment-rune"
-        modifier_data["fixed"] = True
-
-    source_metadata: dict[str, object] = {
-        "source": "unity-qdb",
-        "path": str(source),
-        "source_identity": source_identity,
-    }
-    related_identifiers = [
-        f"{identifier_type}:{identifier_value}"
-        for identifier_type, identifier_value in sorted((related_asset_guids or {}).items())
-        if identifier_value
-    ]
-    if related_identifiers:
-        source_metadata["identifiers"] = related_identifiers
     return {
         "catalogue_id": f"local:item:{item_slug}",
         "record_type": record_type,
@@ -303,12 +206,9 @@ def normalize_unity_item_record(
         "category_slug": category_slug,
         "subcategory": _subcategory_from_localization(name_id),
         "item_type": script_class,
-        "equipment_slot": None,
         "image_path": icon_path,
         "raw_identifiers": raw_identifiers,
-        "modifier_data": modifier_data,
-        "source_metadata": source_metadata,
-        "extraction_status": "unity-qdb",
+        "modifier_data": {"description": description},
     }
 
 
@@ -317,13 +217,9 @@ def normalize_unity_modifier_record(
     *,
     script_class: str,
     messages: dict[int, dict[str, Any]],
-    relation_metadata: dict[str, object] | None = None,
-    source: Path,
-    source_identity: str,
 ) -> dict[str, object] | None:
     description_msg = _message(messages, _ref_path_id(tree.get("DescriptionData", {}).get("Description")))
-    raw_template = str(description_msg.get("English") or "")
-    template = clean_localized_template(raw_template)
+    template = clean_localized_template(str(description_msg.get("English") or ""))
     if not template:
         return None
     raw_name = str(tree.get("m_Name") or "").strip()
@@ -337,62 +233,22 @@ def normalize_unity_modifier_record(
         category_slug=None,
         description_id=description_id,
     )
-    category_slug = "facets" if modifier_subtype == "facet" else "enchantments"
-    value_range = parse_value_range(template)
-    facet_effects = []
-    if modifier_subtype == "facet":
-        facet_effects = split_facet_effects(
-            "\n".join(clean_localized_template(line) for line in raw_template.splitlines())
-        )
-    value_kind = infer_value_kind(template)
-
-    modifier_data = {
-        "template": template,
-        "descriptionId": description_id,
-        "unityClass": script_class,
-        "modifierSubtype": modifier_subtype,
-        "facetEffects": facet_effects,
-        "displayStatus": "catalogue_template_decoded",
-        "range": value_range,
-        "valueKind": value_kind,
-        "polarity": infer_polarity(template),
-        "fixed": is_effectively_fixed_modifier(
-            modifier_subtype,
-            text=template,
-            value_kind=value_kind,
-        ),
-    }
-    if relation_metadata:
-        modifier_data.update(relation_metadata)
-
     return {
         "catalogue_id": f"local:modifier:{slug}",
         "record_type": "enhancement",
         "display_name": template,
-        "category_slug": category_slug,
-        "subcategory": modifier_subtype,
-        "item_type": script_class,
-        "equipment_slot": None,
-        "image_path": None,
         "raw_identifiers": raw_identifiers,
-        "modifier_data": modifier_data,
-        "source_metadata": {
-            "source": "unity-qdb",
-            "path": str(source),
-            "source_identity": source_identity,
+        "modifier_data": {
+            "template": template,
+            "descriptionId": description_id,
+            "modifierSubtype": modifier_subtype,
+            "range": parse_value_range(template),
+            "valueKind": infer_value_kind(template),
         },
-        "extraction_status": "unity-qdb",
     }
 
 
-def normalize_unity_enchantment_record(
-    tree: dict[str, Any],
-    *,
-    script_class: str,
-    relation_metadata: dict[str, object] | None = None,
-    source: Path,
-    source_identity: str,
-) -> dict[str, object] | None:
+def normalize_unity_enchantment_record(tree: dict[str, Any]) -> dict[str, object] | None:
     raw_name = str(tree.get("m_Name") or "").strip()
     if not raw_name:
         return None
@@ -400,30 +256,12 @@ def normalize_unity_enchantment_record(
     raw_identifiers = _dedupe([raw_name, slug, _asset_guid(tree) or ""])
     display_name = CAMEL_BOUNDARY.sub(" ", raw_name).replace("_", " ").strip().title()
 
-    modifier_data = {
-        "enchantmentId": raw_name,
-        "unityClass": script_class,
-    }
-    if relation_metadata:
-        modifier_data.update(relation_metadata)
-
     return {
         "catalogue_id": f"local:enchantment:{slug}",
         "record_type": "enchantment-ref",
         "display_name": display_name,
-        "category_slug": "enchantments",
-        "subcategory": None,
-        "item_type": script_class,
-        "equipment_slot": None,
-        "image_path": None,
         "raw_identifiers": raw_identifiers,
-        "modifier_data": modifier_data,
-        "source_metadata": {
-            "source": "unity-qdb",
-            "path": str(source),
-            "source_identity": source_identity,
-        },
-        "extraction_status": "unity-qdb",
+        "modifier_data": {"enchantmentId": raw_name},
     }
 
 
@@ -460,25 +298,6 @@ def _asset_guid_value_text(tree: dict[str, Any]) -> str | None:
     return None
 
 
-def _related_armament_asset_guids(
-    name: str,
-    named_asset_guid_maps: dict[str, dict[str, str]],
-) -> dict[str, str]:
-    related: dict[str, str] = {}
-    if not name:
-        return related
-    armament_guid = named_asset_guid_maps.get("ArmamentDataAsset", {}).get(name)
-    if armament_guid:
-        related["armamentAssetGuid"] = armament_guid
-    action_selection_guid = named_asset_guid_maps.get("ArmamentActionSelectionDataAsset", {}).get(name)
-    if action_selection_guid:
-        related["actionSelectionAssetGuid"] = action_selection_guid
-    collider_guid = named_asset_guid_maps.get("WeaponColliderDataAsset", {}).get(f"{name}ColliderData")
-    if collider_guid:
-        related["colliderAssetGuid"] = collider_guid
-    return related
-
-
 def _keep_same_name_record_separate(record: dict[str, object], asset_guid: str | None, seen_ids: set[str]) -> None:
     if record["catalogue_id"] in seen_ids and asset_guid:
         record["catalogue_id"] = f"{record['catalogue_id']}-{asset_guid}"
@@ -488,12 +307,10 @@ def extract_unity_qdb_catalogue(
     bundle_dir: Path,
     *,
     assets_root: Path,
-    source_identity: str | None = None,
     replace_pictures: bool = False,
 ) -> UnityCatalogueResult:
     bundles = find_bundles(bundle_dir)
-    qdb_bundle = bundles.get("qdb")
-    if qdb_bundle is None:
+    if "qdb" not in bundles:
         return UnityCatalogueResult((), (f"Unity qdb bundle not found: {bundle_dir / BUNDLE_PATTERNS['qdb']}",))
 
     try:
@@ -511,14 +328,12 @@ def extract_unity_qdb_catalogue(
     with PictureWriter(replace=replace_pictures) as pictures:
         if missing_art := export_game_ui(env.objects, assets_root / "ui", pictures):
             gaps.append(f"Game interface art not found: {', '.join(missing_art)}")
-        return _read_records(env, assets_root, qdb_bundle, source_identity or str(qdb_bundle.resolve()), gaps, pictures)
+        return _read_records(env, assets_root, gaps, pictures)
 
 
 def _read_records(
     env: Any,
     assets_root: Path,
-    source: Path,
-    stable_source_identity: str,
     gaps: list[str],
     pictures: PictureWriter,
 ) -> UnityCatalogueResult:
@@ -545,7 +360,6 @@ def _read_records(
     modifier_templates: dict[int, str] = {}
     activity_names: dict[int, str] = {}
     class_names: dict[int, str] = {}
-    named_asset_guid_maps: dict[str, dict[str, str]] = {class_name: {} for class_name in ARMAMENT_FAMILY_CLASS_NAMES}
     for short_class, tree in game_records:
         guid_value = _asset_guid_value_text(tree)
         if short_class in MODIFIER_CLASSES and guid_value:
@@ -555,11 +369,6 @@ def _read_records(
             activity_names[int(guid_value)] = str(tree.get("m_Name") or "").strip()
         if short_class in CHARACTER_CLASS_CLASSES and guid_value:
             class_names[int(guid_value)] = str(tree.get("m_Name") or "").strip()
-        if short_class not in named_asset_guid_maps:
-            continue
-        name = str(tree.get("m_Name") or "").strip()
-        if name and guid_value:
-            named_asset_guid_maps[short_class][name] = guid_value
 
     records: list[dict[str, object]] = []
     seen_ids: set[str] = set()
@@ -580,29 +389,11 @@ def _read_records(
                 script_class=short_class,
                 messages=messages,
                 icon_path=icon_path,
-                related_asset_guids=_related_armament_asset_guids(str(tree.get("m_Name") or "").strip(), named_asset_guid_maps)
-                if short_class == "WeaponStaticDataAsset"
-                else None,
-                source=source,
-                source_identity=stable_source_identity,
             )
         elif short_class in MODIFIER_CLASSES:
-            record = normalize_unity_modifier_record(
-                tree,
-                script_class=short_class,
-                messages=messages,
-                relation_metadata=_modifier_relation_metadata(tree, object_by_path_id),
-                source=source,
-                source_identity=stable_source_identity,
-            )
+            record = normalize_unity_modifier_record(tree, script_class=short_class, messages=messages)
         elif short_class in ENCHANTMENT_CLASSES:
-            record = normalize_unity_enchantment_record(
-                tree,
-                script_class=short_class,
-                relation_metadata=_enchantment_relation_metadata(tree, object_by_path_id),
-                source=source,
-                source_identity=stable_source_identity,
-            )
+            record = normalize_unity_enchantment_record(tree)
         if record is None:
             continue
         if short_class in ITEM_CLASSES | ENCHANTMENT_CLASSES:

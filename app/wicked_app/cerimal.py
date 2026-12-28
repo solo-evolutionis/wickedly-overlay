@@ -417,8 +417,6 @@ def _snapshot_from_item_instance(item: Any, index: int, item_path: str, slot: in
     levels = [level for _, _, _, level in enchantments]
     if any(level is not None for level in levels):
         snapshot["enchantmentLevels"] = levels
-    if (creation_level := _node_int(_find(item, "CreationLevel"))) is not None:
-        snapshot["creationLevel"] = creation_level
     if (seed := _node_int(_find(item, "Seed"))) is not None:
         snapshot["seed"] = seed
     return snapshot

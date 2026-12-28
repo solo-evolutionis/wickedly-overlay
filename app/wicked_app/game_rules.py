@@ -244,11 +244,7 @@ def _with_game_rules(
         value_data["range"] = {"min": min(r["min"] for r in ranges), "max": max(r["max"] for r in ranges)}
     if "{0}%" in template:
         value_data["valueKind"] = "percent"
-    return {
-        **item,
-        "display_name": template,
-        "modifier_data": {**modifier_data, "template": template, "modifierSubtype": "enchantment", **value_data},
-    }
+    return {**item, "modifier_data": {**item["modifier_data"], **value_data}}
 
 
 def _first_values(

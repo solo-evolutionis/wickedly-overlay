@@ -31,9 +31,6 @@ def test_status_route_creates_project_controlled_directories(tmp_path):
     assert response.status_code == 200
     payload = response.json()
     assert payload["dataRoot"] == str(tmp_path / "data")
-    assert payload["directories"]["imports"].endswith("imports")
-    assert payload["directories"]["assets"].endswith("assets")
-    assert payload["directories"]["scratch"].endswith("scratch")
     assert (tmp_path / "data" / "imports").is_dir()
     assert (tmp_path / "data" / "assets").is_dir()
     assert (tmp_path / "data" / "scratch").is_dir()

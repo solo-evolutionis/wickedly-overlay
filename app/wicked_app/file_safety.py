@@ -20,8 +20,6 @@ class UnsafeCopyTarget(RuntimeError):
 class CopyResult:
     original_path: Path
     copied_path: Path
-    size_bytes: int
-    source_kind: str
 
 
 def safe_relative_name(source: Path) -> str:
@@ -91,9 +89,4 @@ def copy_source_file(
     copied_path = collision_safe_path(target_dir, original_path)
     shutil.copy2(original_path, copied_path)
 
-    return CopyResult(
-        original_path=original_path,
-        copied_path=copied_path,
-        size_bytes=size_bytes,
-        source_kind=source_kind,
-    )
+    return CopyResult(original_path=original_path, copied_path=copied_path)

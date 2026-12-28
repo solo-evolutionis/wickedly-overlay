@@ -26,7 +26,6 @@ SPRITES = {
     "uiRarityPlaguedSlotBg": "slot-plagued",
     "uiRarityUniquedSlotBg": "slot-legendary",
     "uiButtonHighlightTexture01": "tab-selected",
-    "uiInventoryPanelSeperator": "separator",
     "uiInventoryItemExceptionalUniqueTop": "perfect-frame",
     "uiHudNotificationBackTextureGoldRim": "perfect-ribbon",
     "uiInventoryHighlightSlot04": "perfect-slot",

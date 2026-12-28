@@ -9,37 +9,11 @@ from typing import Any, Iterator
 
 from .game_rules import asset_guid
 from .merchants import MERCHANT_STORAGE_KINDS
-from .owned_display import build_owned_item_display
 
 
-DEFAULT_CATEGORIES: tuple[tuple[str, str, str], ...] = (
-    ("weapons", "Weapons", "equipment"),
-    ("shields", "Shields", "equipment"),
-    ("quivers", "Quivers", "equipment"),
-    ("rings", "Rings", "equipment"),
-    ("armor", "Armor", "equipment"),
-    ("enchantments", "Enchantments", "modifier"),
-    ("gems", "Gems", "modifier"),
-    ("runes", "Runes", "modifier"),
-    ("facets", "Facets", "modifier"),
-    ("food", "Food", "consumable"),
-    ("quick-items", "Quick Items", "consumable"),
-    ("throwable-items", "Throwable Items", "consumable"),
-    ("ingredients", "Ingredients", "material"),
-    ("resources", "Resources", "material"),
-    ("refined-resources", "Refined Resources", "material"),
-    ("components", "Components", "material"),
-    ("fuels", "Fuels", "material"),
-    ("embers", "Embers", "material"),
-    ("keys", "Keys", "misc"),
-    ("quest-items", "Quest Items", "misc"),
-    ("other-items", "Other Items", "misc"),
-    ("recipes", "Crafting Recipes", "crafting"),
-    ("tools", "Tools", "tool"),
-    ("house-items", "House Items", "housing"),
-)
-SEARCH_LIMIT_MAX = 5000
 EQUIPMENT_ITEM_CATEGORIES = {"armor", "quivers", "rings", "shields", "weapons"}
+CATALOGUE_COLUMNS = "catalogue_id, record_type, display_name, category_slug, subcategory, item_type, image_path, raw_identifiers, modifier_data"
+OWNED_COLUMNS = "owned_id, source_file_copy, source_location, raw_fields, catalogue_id, quantity, modifier_rolls"
 
 
 class Connection(sqlite3.Connection):
@@ -76,7 +50,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
     if connection.row_factory is None:
         connection.row_factory = sqlite3.Row
     connection.execute("pragma journal_mode = wal")  # pages can read while an update is written
-    connection.executescript(
+    tables = (
         """
         create table if not exists options (
             name text primary key,
@@ -89,11 +63,6 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             first_seen real,
             primary key (scope, item_key)
         );
-        create table if not exists item_categories (
-            slug text primary key,
-            display_name text not null,
-            group_name text not null
-        );
 
         create table if not exists catalogue_items (
             catalogue_id text primary key,
@@ -102,29 +71,19 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             category_slug text,
             subcategory text,
             item_type text,
-            equipment_slot text,
             image_path text,
             raw_identifiers text not null default '[]',
-            modifier_data text not null default '{}',
-            source_metadata text not null default '{}',
-            extraction_status text not null,
-            search_text text not null,
-            foreign key(category_slug) references item_categories(slug)
+            modifier_data text not null default '{}'
         );
 
         create table if not exists owned_items (
             owned_id text primary key,
-            import_run_id text not null,
             source_file_copy text not null,
             source_location text not null,
-            raw_identifiers text not null default '[]',
             raw_fields text not null default '{}',
             catalogue_id text,
             quantity integer,
             modifier_rolls text not null default '[]',
-            parser_confidence real not null,
-            notes text not null default '',
-            search_text text not null,
             foreign key(catalogue_id) references catalogue_items(catalogue_id)
         );
 
@@ -176,171 +135,72 @@ def initialize_database(connection: sqlite3.Connection) -> None:
         on catalogue_items(record_type, category_slug, display_name);
         """
     )
-    connection.executemany(
-        """
-        insert or ignore into item_categories (slug, display_name, group_name)
-        values (?, ?, ?)
-        """,
-        DEFAULT_CATEGORIES,
-    )
-    connection.executemany(
-        """
-        insert or ignore into catalogue_items (
-            catalogue_id,
-            record_type,
-            display_name,
-            category_slug,
-            raw_identifiers,
-            source_metadata,
-            extraction_status,
-            search_text
-        )
-        values (?, 'category', ?, ?, ?, ?, 'seeded', ?)
-        """,
-        [
-            (
-                f"category:{slug}",
-                display_name,
-                slug,
-                json.dumps([slug]),
-                json.dumps({"source": "project-category-taxonomy"}),
-                f"{display_name} {slug} {group_name}".lower(),
-            )
-            for slug, display_name, group_name in DEFAULT_CATEGORIES
-        ],
-    )
+    if _has_table(connection, "item_categories"):
+        _upgrade_from_version_1(connection, tables)
+    connection.executescript(tables)
     connection.commit()
-    if _has_table(connection, "catalogue_local_fact"):
-        _remove_leftovers_of_version_1(connection)
 
 
 def _has_table(connection: sqlite3.Connection, name: str) -> bool:
     return connection.execute("select 1 from sqlite_master where type = 'table' and name = ?", (name,)).fetchone() is not None
 
 
-def _remove_leftovers_of_version_1(connection: sqlite3.Connection) -> None:
-    connection.execute("delete from owned_items where source_location like '%byte:%'")  # guesses, not items of the save
-    connection.execute("drop table if exists catalogue_enchantment_modifier_bridge")
-    connection.execute("drop table catalogue_local_fact")
-    connection.commit()
-    connection.execute("vacuum")
+def _upgrade_from_version_1(connection: sqlite3.Connection, tables: str) -> None:
+    """Version 1.0 also had guesses, texts that it matched by name, and columns that no page used."""
+    connection.executescript(
+        f"""
+        begin;
+        create table old_catalogue as select {CATALOGUE_COLUMNS} from catalogue_items where record_type <> 'category';
+        create table old_owned as select {OWNED_COLUMNS} from owned_items where source_location not like '%byte:%';
+        drop table if exists catalogue_enchantment_modifier_bridge;
+        drop table if exists catalogue_local_fact;
+        drop table owned_items;
+        drop table catalogue_items;
+        drop table item_categories;
+        {tables}
+        insert into catalogue_items ({CATALOGUE_COLUMNS}) select * from old_catalogue;
+        insert into owned_items ({OWNED_COLUMNS}) select * from old_owned;
+        drop table old_catalogue;
+        drop table old_owned;
+        commit;
+        vacuum;
+        """
+    )
 
 
 def upsert_catalogue_item(connection: sqlite3.Connection, item: dict[str, Any]) -> None:
-    raw_identifiers = json.dumps(item.get("raw_identifiers", []), ensure_ascii=False)
-    modifier_data = json.dumps(item.get("modifier_data", {}), ensure_ascii=False)
-    source_metadata = json.dumps(item.get("source_metadata", {}), ensure_ascii=False)
-    search_text = " ".join(
-        [
-            str(item["display_name"]),
-            str(item.get("category_slug") or ""),
-            " ".join(item.get("raw_identifiers", [])),
-        ]
-    ).lower()
     connection.execute(
-        """
-        insert into catalogue_items (
-            catalogue_id, record_type, display_name, category_slug, subcategory,
-            item_type, equipment_slot, image_path, raw_identifiers, modifier_data,
-            source_metadata, extraction_status, search_text
-        )
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(catalogue_id) do update set
-            record_type=excluded.record_type,
-            display_name=excluded.display_name,
-            category_slug=excluded.category_slug,
-            subcategory=excluded.subcategory,
-            item_type=excluded.item_type,
-            equipment_slot=excluded.equipment_slot,
-            image_path=excluded.image_path,
-            raw_identifiers=excluded.raw_identifiers,
-            modifier_data=excluded.modifier_data,
-            source_metadata=excluded.source_metadata,
-            extraction_status=excluded.extraction_status,
-            search_text=excluded.search_text
-        """,
+        f"insert or replace into catalogue_items ({CATALOGUE_COLUMNS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             item["catalogue_id"],
-            item.get("record_type", "raw-local-candidate"),
+            item["record_type"],
             item["display_name"],
             item.get("category_slug"),
             item.get("subcategory"),
             item.get("item_type"),
-            item.get("equipment_slot"),
             item.get("image_path"),
-            raw_identifiers,
-            modifier_data,
-            source_metadata,
-            item.get("extraction_status", "unknown"),
-            search_text,
+            json.dumps(item.get("raw_identifiers", []), ensure_ascii=False),
+            json.dumps(item.get("modifier_data", {}), ensure_ascii=False),
         ),
     )
     connection.commit()
 
 
-def upsert_owned_item(
-    connection: sqlite3.Connection,
-    item: dict[str, Any],
-    *,
-    commit: bool = True,
-) -> None:
-    raw_identifiers = json.dumps(item.get("raw_identifiers", []), ensure_ascii=False)
-    raw_fields = json.dumps(item.get("raw_fields", {}), ensure_ascii=False)
-    modifier_rolls = json.dumps(item.get("modifier_rolls", []), ensure_ascii=False)
-    search_text = " ".join(
-        [
-            " ".join(str(identifier) for identifier in item.get("raw_identifiers", [])),
-            str(item.get("source_location") or ""),
-            str(item.get("notes") or ""),
-        ]
-    ).lower()
+def upsert_owned_item(connection: sqlite3.Connection, item: dict[str, Any], *, commit: bool = True) -> None:
     connection.execute(
-        """
-        insert into owned_items (
-            owned_id, import_run_id, source_file_copy, source_location,
-            raw_identifiers, raw_fields, catalogue_id, quantity, modifier_rolls,
-            parser_confidence, notes, search_text
-        )
-        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict(owned_id) do update set
-            import_run_id=excluded.import_run_id,
-            source_file_copy=excluded.source_file_copy,
-            source_location=excluded.source_location,
-            raw_identifiers=excluded.raw_identifiers,
-            raw_fields=excluded.raw_fields,
-            catalogue_id=excluded.catalogue_id,
-            quantity=excluded.quantity,
-            modifier_rolls=excluded.modifier_rolls,
-            parser_confidence=excluded.parser_confidence,
-            notes=excluded.notes,
-            search_text=excluded.search_text
-        """,
+        f"insert or replace into owned_items ({OWNED_COLUMNS}) values (?, ?, ?, ?, ?, ?, ?)",
         (
             item["owned_id"],
-            item["import_run_id"],
             str(item["source_file_copy"]),
             str(item["source_location"]),
-            raw_identifiers,
-            raw_fields,
+            json.dumps(item.get("raw_fields", {}), ensure_ascii=False),
             item.get("catalogue_id"),
             item.get("quantity"),
-            modifier_rolls,
-            float(item["parser_confidence"]),
-            item.get("notes", ""),
-            search_text,
+            json.dumps(item.get("modifier_rolls", []), ensure_ascii=False),
         ),
     )
     if commit:
         connection.commit()
-
-
-def _bounded_search_limit(limit: int) -> int:
-    return min(max(int(limit), 1), SEARCH_LIMIT_MAX)
-
-
-def _search_like_pattern(query: str) -> str:
-    tokens = [token for token in re.split(r"\s+", str(query or "").strip().lower()) if token]
-    return f"%{'%'.join(tokens)}%"
 
 
 def catalogue_item_asset_guid_index(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -386,50 +246,25 @@ def catalogue_enchantment_asset_guid_index(connection: sqlite3.Connection) -> li
     return enchantments
 
 
-def search_owned_items(
-    connection: sqlite3.Connection,
-    query: str,
-    limit: int = 50,
-) -> list[dict[str, Any]]:
-    pattern = _search_like_pattern(query)
-    safe_limit = _bounded_search_limit(limit)
+def list_owned_items(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     rows = connection.execute(
         """
-        select o.owned_id, o.import_run_id, o.source_file_copy, o.source_location,
-               o.raw_identifiers, o.raw_fields, o.catalogue_id, o.quantity, o.modifier_rolls,
-               o.parser_confidence, o.notes,
+        select o.owned_id, o.source_file_copy, o.raw_fields, o.catalogue_id, o.quantity, o.modifier_rolls,
                c.display_name as catalogue_display_name,
                c.category_slug as catalogue_category_slug,
                c.subcategory as catalogue_subcategory,
                c.image_path as catalogue_image_path
         from owned_items o
         left join catalogue_items c on c.catalogue_id = o.catalogue_id
-        where lower(o.search_text) like ?
-           or lower(c.search_text) like ?
-           or lower(c.catalogue_id) like ?
-           or lower(c.display_name) like ?
-           or lower(c.raw_identifiers) like ?
-           or lower(o.modifier_rolls) like ?
         order by
             case when o.catalogue_id is null then 1 else 0 end,
             c.display_name collate nocase,
             o.source_location collate nocase
-        limit ?
-        """,
-        (pattern, pattern, pattern, pattern, pattern, pattern, safe_limit),
+        """
     ).fetchall()
-    items = [
-        _decode_json_fields(
-            dict(row),
-            ("raw_identifiers", []),
-            ("raw_fields", {}),
-            ("modifier_rolls", []),
-        )
-        for row in rows
-    ]
+    items = [_decode_json_fields(dict(row), ("raw_fields", {}), ("modifier_rolls", [])) for row in rows]
     for item in items:
-        item["source_kind"] = _owned_source_kind(item.get("source_file_copy"), item.get("raw_fields"))
-        item["display"] = build_owned_item_display(item)
+        item["source_kind"] = owned_source_kind(item["source_file_copy"], item["raw_fields"])
     return items
 
 
@@ -487,10 +322,6 @@ def _is_junk_catalogue_row(row: dict[str, Any]) -> bool:
             if _contains_junk_catalogue_token(identifier):
                 return True
     return False
-
-
-def _owned_source_kind(source_file_copy: Any, raw_fields: Any = None) -> str:
-    return owned_source_kind(source_file_copy, raw_fields)
 
 
 def _decode_json_field(value: Any, fallback: Any) -> Any:
@@ -594,7 +425,7 @@ def _clean_modifier_display_name(template: Any, fallback: Any) -> str:
 
 def clear_game_catalogue_snapshot(connection: sqlite3.Connection) -> None:
     connection.execute("update owned_items set catalogue_id = null")
-    connection.execute("delete from catalogue_items where record_type != 'category'")
+    connection.execute("delete from catalogue_items")
     connection.commit()
 
 

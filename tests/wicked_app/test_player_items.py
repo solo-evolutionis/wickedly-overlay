@@ -24,12 +24,9 @@ def _catalogue(connection, slug: str, name: str, category: str = "weapons", **fi
             "category_slug": category,
             "subcategory": None,
             "item_type": "WeaponStaticDataAsset",
-            "equipment_slot": None,
             "image_path": f"assets/catalogue/{slug}.png",
             "raw_identifiers": [slug],
             "modifier_data": {},
-            "source_metadata": {},
-            "extraction_status": "unity-qdb",
             **fields,
         },
     )
@@ -42,7 +39,6 @@ def _owned(connection, catalogue_id: str, guid: int, *, save: str = "Character_1
         connection,
         {
             "owned_id": f"owned:{path}",
-            "import_run_id": "run",
             "source_file_copy": f"{save}.cerimal",
             "source_location": path,
             "raw_identifiers": [f"assetGuid:{guid}"],
@@ -50,8 +46,6 @@ def _owned(connection, catalogue_id: str, guid: int, *, save: str = "Character_1
             "catalogue_id": catalogue_id,
             "quantity": quantity,
             "modifier_rolls": list(rolls),
-            "parser_confidence": 0.95,
-            "notes": "",
         },
     )
 
@@ -76,18 +70,6 @@ def test_every_owned_item_is_listed_with_its_place(tmp_path: Path):
         "Sold Sword": "sold",
         "Later Sword": "later",
     }
-
-
-def test_guesses_of_an_older_version_are_removed(tmp_path: Path):
-    connection = _database(tmp_path)
-    for guid, place in enumerate(("PersistentItemInstance@byte:12", "assetGuid@byte:42", "byte:1")):
-        _owned(connection, _catalogue(connection, f"ghost-{guid}", "Ghost Sword"), guid, itemPath=place, save="Realm_1")
-    _owned(connection, _catalogue(connection, "real", "Real Sword"), 9)
-    connection.execute("create table catalogue_local_fact (metadata text)")  # only version 1.0 has this table
-
-    initialize_database(connection)
-
-    assert list(_places(connection)) == ["Real Sword"]
 
 
 def test_trade_counts_what_the_player_holds_but_not_what_a_shop_holds(tmp_path: Path):
@@ -196,13 +178,8 @@ def _enchanted_card(item_level: int, *levels: int, curve=((0, 10), (10, 30)), **
         {"display_name": f"Stat {index} increased by {{0}}", "template": f"Stat {index} increased by {{0}}", "raw_identifiers": ["assetGuid:1"], "enchantmentLevel": level, "decodeStatus": "decoded", **changes}
         for index, level in enumerate(levels)
     ]
-    display = {
-        "itemState": {"kind": "magical"},
-        "itemLevel": {"value": item_level},
-        "modifierRolls": rolls,
-        "modifiers": [{"status": "decoded", "displayText": "16%", "fixed": False} for _ in rolls],
-    }
-    item = {"owned_id": "1", "source_kind": "character", "display": display}
+    raw_fields = {"itemLevel": {"status": "decoded", "value": item_level}}
+    item = {"owned_id": "1", "source_kind": "character", "raw_fields": raw_fields, "modifier_rolls": rolls}
     limits = {"assetGuid:1": {"fits": 16, "group": 0, "valueCurve": curve, "valueKind": "percent", "levelLimits": LEVEL_LIMITS}}
     return item_card(item, limits=limits)
 

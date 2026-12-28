@@ -23,21 +23,18 @@ def test_clear_game_catalogue_snapshot_nulls_owned_references_before_delete(tmp_
                         "category_slug": "armor",
                         "image_path": "assets/catalogue/reapers-grimace.png",
                         "raw_identifiers": ["reapersGrimace"],
-                        "extraction_status": "unity-qdb",
                     },
     )
     upsert_owned_item(
         connection,
         {
             "owned_id": "owned:1",
-            "import_run_id": "import:1",
             "source_file_copy": tmp_path / "imports" / "stash.cerimal",
             "source_location": "stash/0",
             "raw_identifiers": ["reapersGrimace"],
             "catalogue_id": "local:item:reapers-grimace",
             "quantity": 1,
             "modifier_rolls": [],
-            "parser_confidence": 0.9,
         },
     )
 
@@ -60,7 +57,6 @@ def test_clear_game_catalogue_snapshot_nulls_owned_references_before_delete(tmp_
             "display_name": "Reaper's Grimace",
             "category_slug": "armor",
             "raw_identifiers": ["reapersGrimace"],
-            "extraction_status": "unity-qdb",
         },
     )
     rebuilt_row = connection.execute(
