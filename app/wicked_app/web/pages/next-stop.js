@@ -1,10 +1,9 @@
-import { adviceFor, countText, itemRow, itemTile, panelHost } from "../card.js";
+import { adviceFor, byRoll, countText, itemRow, itemTile, panelHost, rarityRank } from "../card.js";
 import { el, markCurrent, plural, sideButton } from "../dom.js";
 import { isNew, store } from "../store.js";
+import { activeText, activitySections, groupByActivity } from "./bounties.js";
 
-const RARITY_RANK = { legendary: 3, plagued: 2, magical: 1 };
-const rarityRank = (card) => RARITY_RANK[card.rarity] ?? 0;
-const byRoll = (left, right) => (right.roll ?? -1) - (left.roll ?? -1) || left.name.localeCompare(right.name);
+const REWARDS = "Bounties and challenges";
 const enchanted = (card) => card.effects.length > 0;
 
 export function buildStops() {
@@ -15,7 +14,7 @@ export function buildStops() {
   };
   for (const card of store.items) {
     if (["shop", "trade", "later"].includes(card.place)) add(card.merchant ?? "Other shop", card, store.pictures[card.merchant] ?? null);
-    if (card.place === "reward") add("Bounties and challenges", card, null);
+    if (card.activity) add(REWARDS, card, null);
     if (card.place === "sold") add("Items you sold", card, null);
   }
   return [...stops.values()].map(describe).sort((left, right) => right.rank - left.rank || left.name.localeCompare(right.name));
@@ -34,7 +33,8 @@ function describe(stop) {
     plain: rest(stock).filter((card) => !enchanted(card)).sort((left, right) => right.gear - left.gear || left.name.localeCompare(right.name)),
     later: at("later").sort((left, right) => left.stockLevel - right.stockLevel || right.effects.length - left.effects.length || left.name.localeCompare(right.name)),
   };
-  const isShop = !["Bounties and challenges", "Items you sold"].includes(stop.name);
+  const activities = groupByActivity(stop.cards.filter((card) => card.activity));
+  const isShop = ![REWARDS, "Items you sold"].includes(stop.name);
   const count = groups.wanted.length || groups.payable.length + (isShop ? groups.special.length : 0);
   const parts = [
     groups.wanted.length && `${groups.wanted.length} for your build`,
@@ -44,7 +44,7 @@ function describe(stop) {
   ].filter(Boolean);
   const fallback = groups.plain.length ? `${countText(groups.plain)}, none enchanted` : groups.unpayable.length ? `${plural(groups.unpayable.length, "trade")}, none you can pay` : "Nothing for sale yet";
   const rank = groups.wanted.length * 1_000_000 + (isShop ? 100_000 : 0) + groups.payable.filter((card) => card.gear).length * 10_000 + groups.payable.length * 1_000 + groups.special.length * 10 + (groups.plain.length ? 1 : 0);
-  return { ...stop, groups, count, rank, detail: parts.join(", ") || fallback };
+  return { ...stop, groups, activities, count, rank, detail: parts.join(", ") || fallback };
 }
 
 export function sharedPrice(cards) {
@@ -60,9 +60,9 @@ export function sharedPrice(cards) {
 
 function headline(stop) {
   const { wanted, payable, special, plain } = stop.groups;
+  if (stop.name === REWARDS) return wanted.length ? `${REWARDS} can give you ${plural(wanted.length, "item")} for your build` : "What bounties and challenges can give you";
   if (wanted.length) return `${stop.name} has ${plural(wanted.length, "item")} for your build`;
   if (payable.length) return `${stop.name} has ${plural(payable.length, "trade")} you can pay for`;
-  if (stop.name === "Bounties and challenges") return "What bounties and challenges can give you";
   if (stop.name === "Items you sold") return "You can buy these back";
   if (special.length) return `${stop.name} sells ${plural(special.length, "enchanted item")}`;
   return plain.length ? `${stop.name} has nothing special now` : `${stop.name} has nothing for you yet`;
@@ -80,23 +80,36 @@ export function renderNextStop(main, wanted) {
   const tiles = (cards) => el("div", { class: "tiles" }, cards.map((card) => itemTile(card, panel.showCard)));
   const buttons = new Map();
 
-  const show = (stop, isChoice = false) => {
+  const shopSections = (stop) => {
     const { wanted, payable, special, unpayable, plain, later } = stop.groups;
+    return [
+      group("For your build", wanted, rows, sharedPrice(wanted)),
+      group("Trades you can pay", payable, rows, sharedPrice(payable)),
+      group("Enchanted", special, rows),
+      group("Trades you cannot pay yet", unpayable, rows),
+      group(special.length ? "Everything else" : "In stock", plain, tiles),
+      later.length ? el("details", { class: "later" }, el("summary", {}, `${countText(later)} at higher shop levels`), tiles(later)) : null,
+    ].filter(Boolean);
+  };
+
+  const shopLead = (stop) => {
     const level = stop.cards.find((card) => card.shopLevel !== null)?.shopLevel;
     const facts = [level !== undefined && `Shop level ${level}`, stop.cards.some((card) => card.place === "shop") && `${countText(stop.cards.filter((card) => card.place === "shop"))} now`].filter(Boolean);
+    return facts.length ? `${facts.join(", ")}.` : "";
+  };
+
+  const show = (stop, isChoice = false) => {
+    const { wanted, payable, special, unpayable, plain } = stop.groups;
+    const hasActivities = stop.activities.length > 0;
+    const lead = hasActivities ? activeText(stop.activities) : shopLead(stop);
     work.replaceChildren(
       el("h1", {}, headline(stop)),
-      facts.length ? el("p", { class: "lead" }, `${facts.join(", ")}.`) : "",
-      group("For your build", wanted, rows, sharedPrice(wanted)) ?? "",
-      group("Trades you can pay", payable, rows, sharedPrice(payable)) ?? "",
-      group("Enchanted", special, rows) ?? "",
-      group("Trades you cannot pay yet", unpayable, rows) ?? "",
-      group(special.length ? "Everything else" : "In stock", plain, tiles) ?? "",
-      later.length ? el("details", { class: "later" }, el("summary", {}, `${countText(later)} at higher shop levels`), tiles(later)) : "",
+      lead && el("p", { class: "lead" }, lead),
+      ...(hasActivities ? activitySections(stop.activities, rows) : shopSections(stop)),
     );
     work.scrollTop = 0;
     markCurrent(side, buttons.get(stop.name));
-    const first = wanted[0] ?? payable[0] ?? special[0] ?? unpayable[0] ?? plain[0];
+    const first = stop.activities[0]?.useful[0] ?? wanted[0] ?? payable[0] ?? special[0] ?? unpayable[0] ?? plain[0];
     if (first) panel.showCard(first);
     else panel.clear();
     if (isChoice) history.replaceState(null, "", `#next/${encodeURIComponent(stop.name)}`);

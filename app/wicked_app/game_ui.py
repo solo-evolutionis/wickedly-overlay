@@ -36,6 +36,7 @@ FONTS = {
     "Arcon-Regular": "font-text",
 }
 LARGEST_FACE = (320, 320)
+LARGEST_ACTIVITY_PICTURE = (160, 160)
 
 
 class PictureWriter:
@@ -114,10 +115,21 @@ def export_merchant_faces(
         # The Seneschal is not on the map, but does have a portrait for dialogues.
         face = faces[0] if faces else portraits.get(f"{DIALOGUE_PORTRAIT_PREFIX}{merchant[0].upper()}{merchant[1:]}")
         picture = output_root / face_file_name(readable_name(merchant))
-        if face is not None and pictures.needs(picture):
-            image = face.read().image
-            image.thumbnail(LARGEST_FACE)
-            pictures.save(image, picture)
+        if face is not None:
+            _save_small(face, picture, LARGEST_FACE, pictures)
+
+
+def export_activity_picture(sprite: Any, output_root: Path, pictures: PictureWriter) -> str:
+    picture = output_root / f"activity-{sprite.peek_name()}.png"
+    _save_small(sprite, picture, LARGEST_ACTIVITY_PICTURE, pictures)
+    return f"assets/ui/{picture.name}"
+
+
+def _save_small(sprite: Any, picture: Path, largest: tuple[int, int], pictures: PictureWriter) -> None:
+    if pictures.needs(picture):
+        image = sprite.read().image
+        image.thumbnail(largest)
+        pictures.save(image, picture)
 
 
 def face_file_name(merchant: str) -> str:

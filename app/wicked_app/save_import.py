@@ -85,6 +85,8 @@ def inventory_snapshot_owned_candidates(
         raw_fields.update(snapshot.get("source") or {})
         if activity_guid := str(snapshot.get("activityGuid") or ""):
             raw_fields["activityGuid"] = activity_guid
+        if activity_kind := snapshot.get("activityKind"):
+            raw_fields["activityKind"] = activity_kind
         if (seed := _int_or_none(snapshot.get("seed"))) is not None:
             raw_fields["seed"] = seed
         for field, key in (("potential", "potential"), ("gemSlots", "gemSlots"), ("reRollCount", "reRollCount"), ("gemGuids", "gems"), ("runeGuids", "runes")):

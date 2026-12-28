@@ -94,6 +94,11 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .group > h2, .group > h3 { margin-bottom: 0.7rem; }
 .group-note { margin: 0 0 0.75rem; max-width: 70ch; color: var(--text-soft); }
 .rows { display: grid; gap: 0.5rem; }
+.rows + .group-note { margin: 0.6rem 0 0; }
+.activity-head { display: flex; align-items: center; gap: 0.75rem; }
+.group > .activity-head { margin-bottom: 0.7rem; }
+.activities { list-style: none; }
+.activities li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 0.3rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 
 .item-row { display: flex; align-items: center; gap: 1.1rem; width: 100%; padding: 0.75rem 1rem 0.75rem 0.75rem; border: 1px solid transparent; background: rgb(23 29 34 / 82%); text-align: left; }
 .item-row:hover, .item-tile:hover { background: var(--raised-hover); }
@@ -116,6 +121,7 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .slot { position: relative; display: grid; place-items: center; flex: none; width: 5rem; height: 5.25rem; background: #11161a; box-shadow: inset 0 0 0 1px var(--line); }
 .slot img { width: 86%; height: 86%; object-fit: contain; }
 .slot-small { width: 2.6rem; height: 2.7rem; }
+.slot-activity { width: 3.1rem; height: 3.2rem; }
 .slot-letter { font: 1.4rem var(--display); color: var(--text-soft); }
 .quantity { position: absolute; right: 0.3rem; bottom: 0.15rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; color: var(--text-strong); text-shadow: 0 1px 3px #000; }
 .game-art .slot { box-shadow: none; background: url("/assets/ui/slot-common.png") center / 100% 100%; }
@@ -274,6 +280,8 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
   .item-row .slot { width: 4rem; height: 4.2rem; }
   .item-row .slot-small { width: 2.6rem; height: 2.7rem; }
   .item-text { flex-basis: 10rem; }
+  .activities li { grid-template-columns: minmax(0, 1fr); }
+  .activities li > p { padding-left: 3.85rem; }
   .verdict { max-width: none; margin-left: 4.85rem; text-align: left; }
   .folders { grid-template-columns: 1fr; gap: 0; }
   .folders dd { margin-bottom: 0.75rem; }

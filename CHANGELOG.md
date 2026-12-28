@@ -8,6 +8,7 @@
 - Every enchantment shows the text that the game links to it. Some of them, such as "Deal Damage on Block", had the text of another one.
 - The app keeps one copy of each save that it reads. Before, old copies stayed in the data folder.
 - The app starts about two seconds faster, and its database is less than a third of the size.
+- **Bounties and challenges** shows the rewards per bounty or challenge, with its name, picture, area or goal. It lists only the ones that are active now, with all their items.
 
 ## 1.0.0
 
