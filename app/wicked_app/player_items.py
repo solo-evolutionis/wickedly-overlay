@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+from .activities import known_activities, rewarding_activity
 from .database import (
     EQUIPMENT_ITEM_CATEGORIES,
     SEARCH_LIMIT_MAX,
@@ -38,7 +39,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
     item_types = dict(
         connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")
     )
-    limits, names = _enchantment_limits(connection), _gem_and_rune_names(connection)
+    limits, names, activities = _enchantment_limits(connection), _gem_and_rune_names(connection), known_activities(connection)
     held = Counter()
     copies = Counter()
     for item in items:
@@ -48,7 +49,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
     first_seen = first_seen_times(connection)
     cards = []
     for item in items:
-        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names)
+        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
@@ -66,6 +67,7 @@ def item_card(
     item_type: str | None = None,
     limits: dict[str, dict[str, Any]] | None = None,
     names: dict[str, str] | None = None,
+    activities: dict[str, dict[str, str | None]] | None = None,
 ) -> dict[str, object]:
     raw = item.get("raw_fields") or {}
     display = item["display"]
@@ -104,6 +106,7 @@ def item_card(
         "stockLevel": raw.get("stockLevel"),
         "shopLevel": raw.get("shopLevel"),
         "price": raw.get("tradePrice") or [],
+        "activity": rewarding_activity(str(raw.get("activityGuid")), raw.get("activityKind"), activities or {}),
     }
 
 

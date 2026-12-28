@@ -141,6 +141,14 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             name text not null
         );
 
+        create table if not exists activities (
+            guid text primary key,
+            name text not null,
+            area text,
+            goal text,
+            picture text
+        );
+
         create table if not exists merchant_trade_costs (
             guid text primary key,
             cost text not null

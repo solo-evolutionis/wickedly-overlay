@@ -75,7 +75,7 @@ function offerRow(card) {
     "li",
     { class: `offer rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}` },
     slot(card, "slot-small"),
-    el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, card.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text))),
+    el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, card.name), card.activity && el("p", { class: "item-kind" }, card.activity.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text))),
     el("p", { class: "verdict" }, word, detail && el("small", {}, detail)),
   );
 }

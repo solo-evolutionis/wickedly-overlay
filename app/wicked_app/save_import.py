@@ -218,6 +218,8 @@ def inventory_snapshot_owned_candidates(
         raw_fields.update(snapshot.get("source") or {})
         if activity_guid := str(snapshot.get("activityGuid") or ""):
             raw_fields["activityGuid"] = activity_guid
+        if activity_kind := snapshot.get("activityKind"):
+            raw_fields["activityKind"] = activity_kind
         if source_guids := snapshot.get("sourceGuids"):
             raw_fields["sourceGuids"] = source_guids
         if (creation_level := _int_or_none(snapshot.get("creationLevel"))) is not None:

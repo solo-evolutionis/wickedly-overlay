@@ -359,6 +359,8 @@ def test_activity_inventory_snapshots_label_vendor_and_generated_rewards():
                     }
                 ]
             },
+            "ActivityStates": {"$list0": [{"Activity": {"Id": 444}, "ActivityStatus": 2}]},
+            "BountyActivityPersistentStates": {"$list0": [{"Activity": {"Id": 444}}]},
             "ActivityRewardDistributionPersistentStates": {
                 "$list0": [
                     {
@@ -396,6 +398,7 @@ def test_activity_inventory_snapshots_label_vendor_and_generated_rewards():
     assert snapshots[1]["storageKind"] == "generated_activity_reward"
     assert snapshots[1]["storageLabel"] == "Bounty/challenge reward - not owned"
     assert snapshots[1]["activityGuid"] == "444"
+    assert snapshots[1]["activityKind"] == "bounty"
     assert snapshots[1]["sourceGuids"] == ["555"]
 
 

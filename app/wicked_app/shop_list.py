@@ -15,7 +15,7 @@ LOOK_SECONDS_OUTSIDE_GAME = 0.5
 def shop_list_content(cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None) -> str:
     """Everything that can change the list. Without a change the old picture is still right."""
     wanted = advice["cards"] if advice else {}
-    offers = [card for card in cards if card["place"] in ("shop", "trade") or (card["place"] == "sold" and card["id"] in wanted)]
+    offers = [card for card in cards if card["place"] in ("shop", "trade") or (card["place"] in ("sold", "reward") and card["id"] in wanted)]
     trades = [card for card in offers if card["place"] == "trade" and (card["affordable"] or card["id"] in wanted)]
     needed = Counter()
     for cost in (cost for card in trades for cost in card["price"]):

@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
+from .activities import replace_activities
 from .app_update import AppUpdate
 from .database import (
     clear_game_catalogue_snapshot,
@@ -101,7 +102,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 6  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 7  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -308,6 +309,7 @@ def create_app(
             upsert_catalogue_item(writer, item)
         rebuild_catalogue_enchantment_modifier_bridge(writer)
         replace_merchant_sources(writer, result.activity_names, rules.trade_costs if rules else {}, rules.first_talks if rules else {})
+        replace_activities(writer, result.activities)
         replace_character_classes(writer, result.class_names, rules.character_classes if rules else {})
         record_game_build(writer, "catalogue", installed_build_number(app_settings.game_install))
         record_game_build(writer, "catalogue-format", CATALOGUE_FORMAT)

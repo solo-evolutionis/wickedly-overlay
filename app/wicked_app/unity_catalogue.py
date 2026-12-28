@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .activities import area_of, goal_of
 from .game_build import BUNDLE_PATTERNS, find_bundles
-from .game_ui import PictureWriter, export_game_ui, export_merchant_faces
+from .game_ui import PictureWriter, export_activity_picture, export_game_ui, export_merchant_faces
 from .modifier_metadata import (
     canonical_modifier_ref,
     classify_modifier_subtype,
@@ -79,6 +80,7 @@ class UnityCatalogueResult:
     gaps: tuple[str, ...]
     modifier_templates: dict[int, str] = field(default_factory=dict)
     activity_names: dict[int, str] = field(default_factory=dict)
+    activities: dict[int, dict[str, str | None]] = field(default_factory=dict)
     class_names: dict[int, str] = field(default_factory=dict)
 
 
@@ -443,15 +445,18 @@ def _script_classes(env: Any) -> dict[int, str]:
     return script_names
 
 
-def _export_sprite_icon(object_by_path_id: dict[int, Any], path_id: int | None, output_root: Path, slug: str, pictures: PictureWriter) -> str | None:
-    if path_id is None:
-        return None
-    obj = object_by_path_id.get(path_id)
-    if obj is None or str(obj.type.name) != "Sprite":
+def _sprite_at(object_by_path_id: dict[int, Any], reference: Any) -> Any | None:
+    found = object_by_path_id.get(_ref_path_id(reference))
+    return found if found is not None and str(found.type.name) == "Sprite" else None
+
+
+def _export_sprite_icon(object_by_path_id: dict[int, Any], reference: Any, output_root: Path, slug: str, pictures: PictureWriter) -> str | None:
+    sprite = _sprite_at(object_by_path_id, reference)
+    if sprite is None:
         return None
     output = output_root / f"{slug}.png"
     if pictures.needs(output):
-        pictures.save(obj.read().image, output)
+        pictures.save(sprite.read().image, output)
     return f"assets/catalogue/{output.name}"
 
 
@@ -486,6 +491,31 @@ def _related_armament_asset_guids(
 def _keep_same_name_record_separate(record: dict[str, object], asset_guid: str | None, seen_ids: set[str]) -> None:
     if record["catalogue_id"] in seen_ids and asset_guid:
         record["catalogue_id"] = f"{record['catalogue_id']}-{asset_guid}"
+
+
+def read_activities(
+    trees: list[dict[str, Any]],
+    messages: dict[int, dict[str, Any]],
+    object_by_path_id: dict[int, Any],
+    ui_root: Path,
+    pictures: PictureWriter,
+) -> dict[int, dict[str, str | None]]:
+    activities = {}
+    for tree in trees:
+        name, description = (
+            str(_message(messages, _ref_path_id(tree.get(field_name))).get("English") or "")
+            for field_name in ("LocalizedName", "LocalizedDescription")
+        )
+        guid = _asset_guid_value_text(tree)
+        if guid and name:
+            sprite = _sprite_at(object_by_path_id, tree.get("MenuIcon"))
+            activities[int(guid)] = {
+                "name": clean_localized_template(name),
+                "area": area_of(str(tree.get("m_Name") or "")),
+                "goal": goal_of(description),
+                "picture": None if sprite is None else export_activity_picture(sprite, ui_root, pictures),
+            }
+    return activities
 
 
 def extract_unity_qdb_catalogue(
@@ -543,8 +573,9 @@ def _read_records(
         elif (short_class := script_class.split(".")[-1]) in READ_CLASSES:
             game_records.append((short_class, tree))
 
-    activities = [tree for short_class, tree in game_records if short_class in ACTIVITY_CLASSES]
-    export_merchant_faces(activities, object_by_path_id, assets_root / "ui", pictures)
+    activity_trees = [tree for short_class, tree in game_records if short_class in ACTIVITY_CLASSES]
+    export_merchant_faces(activity_trees, object_by_path_id, assets_root / "ui", pictures)
+    activities = read_activities(activity_trees, messages, object_by_path_id, assets_root / "ui", pictures)
 
     modifier_templates: dict[int, str] = {}
     activity_names: dict[int, str] = {}
@@ -574,7 +605,7 @@ def _read_records(
             display_name = str(name_msg.get("English") or tree.get("m_Name") or "")
             icon_path = _export_sprite_icon(
                 object_by_path_id,
-                _ref_path_id(tree.get("ItemIcon")),
+                tree.get("ItemIcon"),
                 assets_root / "catalogue",
                 _unity_slug(display_name or str(tree.get("m_Name") or "item")),
                 pictures,
@@ -617,4 +648,4 @@ def _read_records(
         seen_ids.add(catalogue_id)
         records.append(record)
 
-    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, class_names)
+    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, activities, class_names)

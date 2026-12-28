@@ -15,6 +15,8 @@ HEADER_SIZE = 28
 COMPRESSION_NONE = 0
 COMPRESSION_ZSTD_SAVE_DATA = 1
 LARGEST_ITEM_BYTES = 16_384  # the largest item in 16 saves was 200 bytes
+ACTIVE_STATUS = 2
+ACTIVITY_KINDS = {"bounty": "BountyActivityPersistentStates", "challenge": "ChallengeActivityPersistentStates"}
 
 
 @dataclass(frozen=True)
@@ -536,7 +538,6 @@ def _trade_offer_snapshots(activities: Any) -> list[dict[str, Any]]:
 
 def _activity_inventory_snapshots(activities: Any) -> list[dict[str, Any]]:
     snapshots: list[dict[str, Any]] = []
-    vendor_signatures: set[tuple[Any, ...]] = set()
     vendor_states = _as_list(_find(activities, "VendorInventoryRestockActivityPersistentStates"))
     for state_index, state in enumerate(vendor_states):
         for item_index, item in enumerate(_as_list(_find(state, "Inventory.Items"))):
@@ -553,10 +554,13 @@ def _activity_inventory_snapshots(activities: Any) -> list[dict[str, Any]]:
             if activity_guid := _node_guid(_find(state, "ActivityGuid.Id")):
                 snapshot["activityGuid"] = activity_guid
             snapshots.append(snapshot)
-            vendor_signatures.add(_snapshot_identity(snapshot))
 
+    active_kinds = _active_bounties_and_challenges(activities)
     reward_states = _as_list(_find(activities, "ActivityRewardDistributionPersistentStates"))
     for state_index, state in enumerate(reward_states):
+        activity_guid = _node_guid(_find(state, "Activity.Id"))
+        if activity_guid not in active_kinds:
+            continue
         for item_index, entry in enumerate(_as_list(_find(state, "GeneratedRandomRewardEntries"))):
             snapshot = _snapshot_from_item_instance(
                 _find(entry, "Item"),
@@ -567,12 +571,10 @@ def _activity_inventory_snapshots(activities: Any) -> list[dict[str, Any]]:
                 ),
                 -1,
             )
-            if _snapshot_identity(snapshot) in vendor_signatures:
-                continue
             snapshot["storageKind"] = "generated_activity_reward"
             snapshot["storageLabel"] = "Bounty/challenge reward - not owned"
-            if activity_guid := _node_guid(_find(state, "Activity.Id")):
-                snapshot["activityGuid"] = activity_guid
+            snapshot["activityGuid"] = activity_guid
+            snapshot["activityKind"] = active_kinds[activity_guid]
             source_guids = _guid_list(entry.get("Sources") if isinstance(entry, dict) else None, "Id")
             if source_guids:
                 snapshot["sourceGuids"] = source_guids
@@ -580,16 +582,19 @@ def _activity_inventory_snapshots(activities: Any) -> list[dict[str, Any]]:
     return snapshots + _trade_offer_snapshots(activities)
 
 
-def _snapshot_identity(snapshot: dict[str, Any]) -> tuple[Any, ...]:
-    return (
-        snapshot.get("assetGuid"),
-        snapshot.get("level"),
-        snapshot.get("rarityNum"),
-        snapshot.get("durability"),
-        snapshot.get("stackCount"),
-        tuple(snapshot.get("enchantmentGuids") if isinstance(snapshot.get("enchantmentGuids"), list) else []),
-        snapshot.get("traitGuid"),
-    )
+def _active_bounties_and_challenges(activities: Any) -> dict[str, str]:
+    """The save has rewards for every bounty and challenge, but the player can do only the active ones."""
+    active = {
+        _node_guid(_find(state, "Activity.Id"))
+        for state in _as_list(_find(activities, "ActivityStates"))
+        if _node_int(_find(state, "ActivityStatus")) == ACTIVE_STATUS
+    }
+    return {
+        guid: kind
+        for kind, states in ACTIVITY_KINDS.items()
+        for state in _as_list(_find(activities, states))
+        if (guid := _node_guid(_find(state, "Activity.Id"))) in active
+    }
 
 
 def _parse_node(
