@@ -3,6 +3,8 @@
 ## Not released yet
 
 - Every shopkeeper has a real face, taken from the map of the game. The app reads the game once more by itself for this.
+- My items shows only what your save really lists. Items that you do not have, such as gems from the log of past events, are gone and no longer count in "You own".
+- A save that the app cannot read gives a clear message instead of guesses.
 
 ## 1.0.0
 

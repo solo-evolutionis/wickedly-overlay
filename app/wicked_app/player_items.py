@@ -33,7 +33,7 @@ KEEP_PLURAL = ("gauntlets", "daggers", "fists", "embers", "runes", "resources", 
 
 
 def player_items(connection: sqlite3.Connection) -> dict[str, object]:
-    items = search_owned_items(connection, "", limit=SEARCH_LIMIT_MAX, include_diagnostics=True)
+    items = search_owned_items(connection, "", limit=SEARCH_LIMIT_MAX)
     items = [item for item in items if item["source_kind"] != "unknown" and item.get("catalogue_display_name")]
     item_types = dict(
         connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")

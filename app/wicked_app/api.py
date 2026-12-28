@@ -34,7 +34,7 @@ from .lookup import lookup
 from .file_safety import safe_relative_name
 from .pickups import OWN_PLACES, PickupOverlay, Pickups
 from .player_items import merchant_pictures, player_items
-from .save_import import SAVE_IMPORT_MAX_BYTES, import_save_files
+from .save_import import SAVE_IMPORT_MAX_BYTES, UnreadableSave, import_save_files
 from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
@@ -339,11 +339,15 @@ def create_app(
         return import_save_files(writer, paths.imports, files, game_install=app_settings.game_install)
 
     def refresh_game() -> dict[str, object]:
+        warnings = []
         with _write() as writer:
             items = read_game(writer)
             if files := updates.saves() or newest_saves():
-                import_saves(writer, files)
-        return {"items": items}
+                try:
+                    import_saves(writer, files)
+                except UnreadableSave as error:
+                    warnings.append(str(error))
+        return {"items": items, "warnings": warnings}
 
     followed_copies: list[Path] = []
 
@@ -419,7 +423,10 @@ def create_app(
             with _write() as writer:
                 return import_saves(writer, files)
 
-        return updates.run("save", work)
+        try:
+            return updates.run("save", work)
+        except UnreadableSave as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
 
     updates = Updates(
         outdated_game=outdated_game,

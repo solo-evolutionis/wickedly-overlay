@@ -18,112 +18,113 @@ from app.wicked_app.database import (
 )
 from app.wicked_app.merchants import Merchants
 from app.wicked_app.save_import import (
+    UnreadableSave,
     import_save_files,
     inventory_snapshot_owned_candidates,
     parse_decoded_cerimal_inventory_candidates,
-    parse_owned_item_candidates,
 )
 from app.wicked_app.settings import AppSettings
 from tests.wicked_app.test_cerimal import _doc, _inventory_schema, _realm_inventory_schema
 
-
-def test_parse_owned_item_candidates_extracts_item_like_tokens_from_copied_save_bytes(tmp_path):
-    copied_save = tmp_path / "LOCAL_Character_A.cerimal"
-    copied_save.write_bytes(b"\x00weapon_sword_iron\x00noise\x00item_resource_clay\x00")
-
-    candidates = parse_owned_item_candidates(copied_save, import_run_id="import:test")
-
-    identifiers = {candidate["raw_identifiers"][0] for candidate in candidates}
-    assert {"weapon_sword_iron", "item_resource_clay"}.issubset(identifiers)
-    assert "noise" not in identifiers
-    assert all(candidate["import_run_id"] == "import:test" for candidate in candidates)
-    assert all(candidate["parser_confidence"] < 0.5 for candidate in candidates)
-    assert all("raw token probe" in candidate["notes"] for candidate in candidates)
+SWORD, CLAY = 1379645004017653480, 145050438693965008
 
 
-def test_import_save_files_copies_sources_stores_owned_items_and_matches_catalogue(tmp_path):
+def _save(*guids: int, loose: bytes = b"") -> bytes:
+    items = b"".join(_item(guid) for guid in guids)
+    return _doc(_realm_inventory_schema(), b"\x00", b"\x02\x02" + bytes([len(guids)]) + items + loose)
+
+
+def _item(guid: int) -> bytes:
+    return struct.pack("<Qiiii", guid, 0, 1, 1, 100)
+
+
+def _database(tmp_path):
     connection = connect_database(tmp_path / "wicked.sqlite3")
     initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:weapon-sword-iron",
-            "record_type": "raw-local-candidate",
-            "display_name": "Iron Sword",
-            "category_slug": "weapons",
-            "raw_identifiers": ["weapon_sword_iron"],
-            "extraction_status": "raw-candidate",
-        },
-    )
-    character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
-    realm = tmp_path / "saves" / "LOCAL_Realm_A.cerimal"
-    character.parent.mkdir()
-    character_bytes = b"\x00weapon_sword_iron\x00"
-    realm_bytes = b"\x00item_resource_clay\x00"
-    character.write_bytes(character_bytes)
-    realm.write_bytes(realm_bytes)
+    _add_sword_and_clay(connection)
+    return connection
+
+
+def _add_sword_and_clay(connection) -> None:
+    for name, guid in (("Iron Sword", SWORD), ("Clay", CLAY)):
+        upsert_catalogue_item(
+            connection,
+            {
+                "catalogue_id": f"local:item:{guid}",
+                "record_type": "item",
+                "display_name": name,
+                "raw_identifiers": [f"assetGuid:{guid}"],
+                "extraction_status": "unity-qdb",
+            },
+        )
+
+
+def _names(connection) -> list[str]:
+    return [row["catalogue_display_name"] for row in search_owned_items(connection, "")]
+
+
+def _write_save(tmp_path, name: str, content: bytes):
+    path = tmp_path / "saves" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def test_import_copies_the_saves_and_never_changes_them(tmp_path):
+    connection = _database(tmp_path)
+    character = _write_save(tmp_path, "LOCAL_Character_A.cerimal", _save(SWORD))
+    realm = _write_save(tmp_path, "LOCAL_Realm_A.cerimal", _save(CLAY))
 
     result = import_save_files(connection, tmp_path / "imports", [character, realm])
 
-    assert result["importRunId"]
-    assert len(result["copied"]) == 2
     assert result["ownedCandidates"] == 2
-    assert character.read_bytes() == character_bytes
-    assert realm.read_bytes() == realm_bytes
-    copied_paths = [copied["copiedPath"] for copied in result["copied"]]
-    assert all(str(tmp_path / "imports" / "save") in copied_path for copied_path in copied_paths)
-
-    weapon_rows = search_owned_items(connection, "weapon_sword_iron", limit=10, include_diagnostics=True)
-    weapon_display_rows = search_owned_items(connection, "Iron Sword", limit=10)
-    weapon_display_diagnostic_rows = search_owned_items(connection, "Iron Sword", limit=10, include_diagnostics=True)
-    clay_rows = search_owned_items(connection, "item_resource_clay", limit=10, include_diagnostics=True)
-    assert weapon_rows[0]["catalogue_id"] == "local:weapon-sword-iron"
-    assert weapon_rows[0]["raw_identifiers"] == ["weapon_sword_iron"]
-    assert weapon_display_rows == []
-    assert weapon_display_diagnostic_rows[0]["owned_id"] == weapon_rows[0]["owned_id"]
-    assert weapon_display_diagnostic_rows[0]["catalogue_display_name"] == "Iron Sword"
-    assert clay_rows[0]["catalogue_id"] is None
-    assert clay_rows[0]["raw_identifiers"] == ["item_resource_clay"]
+    assert (character.read_bytes(), realm.read_bytes()) == (_save(SWORD), _save(CLAY))
+    assert all(str(tmp_path / "imports" / "save") in copied["copiedPath"] for copied in result["copied"])
+    assert _names(connection) == ["Clay", "Iron Sword"]
 
 
-def test_import_save_files_warns_when_cerimal_dictionary_is_missing(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
-    character.parent.mkdir()
-    character.write_bytes(b"CERIMAL-not-a-full-fixture")
+def test_only_items_that_the_save_lists_are_yours(tmp_path):
+    connection = _database(tmp_path)
+    realm = _write_save(tmp_path, "LOCAL_Realm_A.cerimal", _save(SWORD, loose=_item(CLAY) + b"item_resource_clay"))
 
-    result = import_save_files(connection, tmp_path / "imports", [character])
+    import_save_files(connection, tmp_path / "imports", [realm])
 
-    assert result["decoder"]["cerimalDictionaryLoaded"] is False
-    assert "dictionary" in result["warnings"][0].lower()
+    assert _names(connection) == ["Iron Sword"]
 
 
-def test_import_save_files_keeps_matched_raw_token_probes_diagnostic_by_default(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:weapon-sword-iron",
-            "record_type": "raw-local-candidate",
-            "display_name": "Iron Sword",
-            "category_slug": "weapons",
-            "raw_identifiers": ["weapon_sword_iron"],
-            "extraction_status": "raw-candidate",
-        },
-    )
-    character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
-    character.parent.mkdir()
-    character.write_bytes(b"\x00weapon_sword_iron\x00")
+@pytest.mark.parametrize(
+    "content",
+    [b"\0item_resource_clay\0", _save(SWORD)[:-1], _doc(_realm_inventory_schema(), b"", b"packed", compression=1)],
+    ids=["another file", "half a save", "no dictionary"],
+)
+def test_an_unreadable_save_is_refused_and_changes_nothing(tmp_path, content):
+    connection = _database(tmp_path)
+    import_save_files(connection, tmp_path / "imports", [_write_save(tmp_path, "LOCAL_Realm_A.cerimal", _save(SWORD))])
+
+    with pytest.raises(UnreadableSave, match="LOCAL_Realm_B.cerimal cannot be read"):
+        import_save_files(connection, tmp_path / "imports", [_write_save(tmp_path, "LOCAL_Realm_B.cerimal", content)])
+
+    assert _names(connection) == ["Iron Sword"]
+
+
+def test_reading_the_same_save_again_gives_the_same_items(tmp_path):
+    connection = _database(tmp_path)
+    character = _write_save(tmp_path, "LOCAL_Character_A.cerimal", _save(SWORD))
 
     import_save_files(connection, tmp_path / "imports", [character])
+    second = import_save_files(connection, tmp_path / "imports", [character])
 
-    assert search_owned_items(connection, "Iron Sword", limit=10) == []
-    diagnostic_rows = search_owned_items(connection, "Iron Sword", limit=10, include_diagnostics=True)
-    assert len(diagnostic_rows) == 1
-    assert diagnostic_rows[0]["catalogue_id"] == "local:weapon-sword-iron"
-    assert diagnostic_rows[0]["parser_confidence"] == 0.1
+    [row] = search_owned_items(connection, "")
+    assert row["import_run_id"] == second["importRunId"]
+
+
+def test_another_save_replaces_the_items(tmp_path):
+    connection = _database(tmp_path)
+
+    import_save_files(connection, tmp_path / "imports", [_write_save(tmp_path, "LOCAL_Character_A.cerimal", _save(SWORD))])
+    import_save_files(connection, tmp_path / "imports", [_write_save(tmp_path, "LOCAL_Character_B.cerimal", _save(CLAY))])
+
+    assert _names(connection) == ["Clay"]
 
 
 def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
@@ -174,7 +175,6 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
         return upsert_owned_item(connection, item, commit=commit, lookup_cache=lookup_cache)
 
     monkeypatch.setattr(save_import_module, "parse_decoded_cerimal_inventory_candidates", fake_decoded_candidates)
-    monkeypatch.setattr(save_import_module, "parse_catalogued_asset_ref_candidates", lambda *args, **kwargs: [])
     monkeypatch.setattr(save_import_module, "upsert_owned_item", recording_upsert)
 
     result = import_save_files(connection, tmp_path / "imports", [character])
@@ -183,39 +183,6 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
     assert commit_flags == [False, False]
     assert all(cache is not None for cache in lookup_caches)
     assert connection.execute("select count(*) from owned_items").fetchone()[0] == 2
-
-
-def test_import_save_files_keeps_equipment_asset_ref_probes_diagnostic_until_decoded(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    asset_guid = 982731936155127218
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:boarskin-tusk",
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["boarskinTusk", f"assetGuid:{asset_guid}"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
-    character.parent.mkdir()
-    character.write_bytes(b"CERIMAL" + asset_guid.to_bytes(8, "little") + b"\x00noise")
-
-    result = import_save_files(connection, tmp_path / "imports", [character])
-
-    assert result["ownedCandidates"] == 1
-    assert search_owned_items(connection, "Boarskin", limit=10) == []
-    rows = search_owned_items(connection, "Boarskin", limit=10, include_diagnostics=True)
-    assert len(rows) == 1
-    assert rows[0]["catalogue_id"] == "local:item:boarskin-tusk"
-    assert rows[0]["catalogue_display_name"] == "Boarskin Tusk"
-    assert rows[0]["catalogue_image_path"] == "assets/catalogue/boarskin-tusk.png"
-    assert rows[0]["parser_confidence"] == 0.45
-    assert rows[0]["source_location"].startswith("assetGuid@byte:")
 
 
 def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp_path):
@@ -375,7 +342,7 @@ def test_inventory_snapshot_candidates_store_decoded_trait_as_facet(tmp_path):
         inventory_items=[
             {
                 "index": 0,
-                "itemPath": "PersistentItemInstance@byte:41382",
+                "itemPath": "PersistentInventories[1].Inventory.Items[0]",
                 "assetGuid": str(item_guid),
                 "level": 12,
                 "rarityNum": 2,
@@ -687,128 +654,6 @@ def test_decoded_cerimal_inventory_candidates_use_zstd_dictionary(tmp_path):
     assert candidate["raw_fields"]["stats"]["values"] == {"durability": 88, "stackCount": 2}
 
 
-def test_import_save_files_keeps_asset_probe_for_partially_decoded_realm(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    decoded_guid = 469638929948347920
-    fallback_guid = 145050438693965008
-    for guid, slug, name in [
-        (decoded_guid, "decoded-thing", "Decoded Thing"),
-        (fallback_guid, "fallback-thing", "Fallback Thing"),
-    ]:
-        upsert_catalogue_item(
-            connection,
-            {
-                "catalogue_id": f"local:item:{slug}",
-                "record_type": "item",
-                "display_name": name,
-                "category_slug": "resources",
-                "image_path": f"assets/catalogue/{slug}.png",
-                "raw_identifiers": [slug, f"assetGuid:{guid}"],
-                "extraction_status": "unity-qdb",
-            },
-        )
-    realm = tmp_path / "saves" / "LOCAL_Realm_A.cerimal"
-    realm.parent.mkdir()
-    realm.write_bytes(
-        _doc(
-            _realm_inventory_schema(),
-            b"\x00",
-            b"\x02"
-            + b"\x02"
-            + b"\x01"
-            + decoded_guid.to_bytes(8, "little")
-            + struct.pack("<ii", 3, 9)
-            + struct.pack("<ii", 2, 88)
-            + fallback_guid.to_bytes(8, "little"),
-        )
-    )
-
-    import_save_files(connection, tmp_path / "imports", [realm])
-
-    assert search_owned_items(connection, "Decoded Thing", limit=10)[0]["parser_confidence"] == 0.95
-    assert search_owned_items(connection, "Fallback Thing", limit=10) == []
-    [fallback_row] = search_owned_items(connection, "Fallback Thing", limit=10, include_diagnostics=True)
-    assert fallback_row["parser_confidence"] == 0.65
-    assert fallback_row["trust_status"] == "diagnostic"
-
-
-def test_import_save_files_decodes_scanned_persistent_item_instances(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    scanned_guid = 145050438693965008
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:scanned-thing",
-            "record_type": "item",
-            "display_name": "Scanned Thing",
-            "category_slug": "resources",
-            "image_path": "assets/catalogue/scanned-thing.png",
-            "raw_identifiers": ["scanned-thing", f"assetGuid:{scanned_guid}"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    realm = tmp_path / "saves" / "LOCAL_Realm_A.cerimal"
-    realm.parent.mkdir()
-    realm.write_bytes(
-        _doc(
-            _realm_inventory_schema(),
-            b"\x00",
-            b"\x02"
-            + b"\x02"
-            + b"\x00"
-            + scanned_guid.to_bytes(8, "little")
-            + struct.pack("<ii", 3, 11)
-            + struct.pack("<ii", 4, 67),
-        )
-    )
-
-    import_save_files(connection, tmp_path / "imports", [realm])
-
-    assert search_owned_items(connection, "Scanned Thing", limit=10) == []
-    [row] = search_owned_items(connection, "Scanned Thing", limit=10, include_diagnostics=True)
-    assert row["parser_confidence"] == 0.4
-    assert row["trust_status"] == "diagnostic"
-    assert row["source_location"].startswith("PersistentItemInstance@byte:")
-    assert row["display"]["itemLevel"]["displayText"] == "Item Level 11"
-    assert row["display"]["stats"]["values"] == {"durability": 67, "stackCount": 4}
-
-
-def test_import_save_files_is_idempotent_for_same_unchanged_source(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    character = tmp_path / "saves" / "LOCAL_Character_A.cerimal"
-    character.parent.mkdir()
-    character.write_bytes(b"\x00weapon_sword_iron\x00")
-
-    first = import_save_files(connection, tmp_path / "imports", [character])
-    second = import_save_files(connection, tmp_path / "imports", [character])
-
-    assert first["ownedCandidates"] == 1
-    assert second["ownedCandidates"] == 1
-    weapon_rows = search_owned_items(connection, "weapon_sword_iron", limit=10, include_diagnostics=True)
-    assert len(weapon_rows) == 1
-    assert weapon_rows[0]["import_run_id"] == second["importRunId"]
-
-
-def test_import_save_files_replaces_previous_owned_snapshot(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    saves = tmp_path / "saves"
-    saves.mkdir()
-    first = saves / "LOCAL_Character_A.cerimal"
-    second = saves / "LOCAL_Character_B.cerimal"
-    first.write_bytes(b"\x00weapon_sword_iron\x00")
-    second.write_bytes(b"\x00item_resource_clay\x00")
-
-    import_save_files(connection, tmp_path / "imports", [first])
-    import_save_files(connection, tmp_path / "imports", [second])
-
-    assert search_owned_items(connection, "weapon_sword_iron", limit=10, include_diagnostics=True) == []
-    assert len(search_owned_items(connection, "item_resource_clay", limit=10, include_diagnostics=True)) == 1
-
-
 def test_manual_import_rejects_non_cerimal_upload_before_scratch_write(tmp_path):
     settings = AppSettings(data_root=tmp_path / "data")
     client = TestClient(create_app(settings))
@@ -862,10 +707,6 @@ def test_manual_import_rejects_path_like_upload_names_before_scratch_write(tmp_p
         assert not scratch_root.exists() or list(scratch_root.rglob("*")) == []
 
 
-def _owned(client, text):
-    return search_owned_items(client.app.state.database, text, include_diagnostics=True)
-
-
 def test_manual_import_rejects_oversized_upload_before_processing(tmp_path):
     settings = AppSettings(data_root=tmp_path / "data")
     client = TestClient(create_app(settings))
@@ -878,30 +719,27 @@ def test_manual_import_rejects_oversized_upload_before_processing(tmp_path):
 
     assert response.status_code == 413
     assert "25 MB" in response.json()["detail"]
-    assert _owned(client, "weapon") == []
+    assert _names(client.app.state.database) == []
     scratch_root = tmp_path / "data" / "scratch" / "manual-save-imports"
     assert not scratch_root.exists() or not any(path.is_file() for path in scratch_root.rglob("*"))
 
 
 def test_manual_import_keeps_same_filename_uploads_distinct(tmp_path):
-    settings = AppSettings(data_root=tmp_path / "data")
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+    _add_sword_and_clay(client.app.state.database)
 
     response = client.post(
         "/api/imports/manual",
         files=[
-            ("files", ("LOCAL_Character_A.cerimal", b"\x00weapon_sword_iron\x00", "application/octet-stream")),
-            ("files", ("LOCAL_Character_A.cerimal", b"\x00item_resource_clay\x00", "application/octet-stream")),
+            ("files", ("LOCAL_Character_A.cerimal", _save(SWORD), "application/octet-stream")),
+            ("files", ("LOCAL_Character_A.cerimal", _save(CLAY), "application/octet-stream")),
         ],
     )
 
     assert response.status_code == 200
-    assert response.json()["ownedCandidates"] == 2
-    weapon_rows = _owned(client, "weapon_sword_iron")
-    clay_rows = _owned(client, "item_resource_clay")
-    assert len(weapon_rows) == 1
-    assert len(clay_rows) == 1
-    assert weapon_rows[0]["source_file_copy"] != clay_rows[0]["source_file_copy"]
+    clay, sword = search_owned_items(client.app.state.database, "")
+    assert (clay["catalogue_display_name"], sword["catalogue_display_name"]) == ("Clay", "Iron Sword")
+    assert clay["source_file_copy"] != sword["source_file_copy"]
 
 
 def test_saves_are_listed_chosen_and_read(tmp_path):
@@ -913,13 +751,13 @@ def test_saves_are_listed_chosen_and_read(tmp_path):
     character = active_build / "LOCAL_Character_A.cerimal"
     realm = active_build / "LOCAL_Realm_A.cerimal"
     outside_character = inactive_build / "LOCAL_Character_Old.cerimal"
-    character.write_bytes(b"\x00weapon_sword_iron\x00")
-    realm.write_bytes(b"\x00item_resource_clay\x00")
-    outside_character.write_bytes(b"\x00weapon_old\x00")
+    character.write_bytes(_save(SWORD))
+    realm.write_bytes(_save(CLAY))
+    outside_character.write_bytes(_save(SWORD))
     os.utime(character, (200, 200))
     os.utime(realm, (300, 300))
-    settings = AppSettings(data_root=tmp_path / "data", save_root=save_root)
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data", save_root=save_root)))
+    _add_sword_and_clay(client.app.state.database)
 
     candidates = client.get("/api/saves/candidates")
     rejected_select = client.post("/api/imports/select", json={"characterPath": str(outside_character)})
@@ -928,7 +766,6 @@ def test_saves_are_listed_chosen_and_read(tmp_path):
         json={"characterPath": str(character), "realmPath": str(realm)},
     )
     auto_import = client.post("/api/imports/auto")
-    weapon_search = _owned(client, "weapon_sword_iron")
 
     assert candidates.status_code == 200
     assert candidates.json()["buildDir"] == str(active_build)
@@ -939,8 +776,16 @@ def test_saves_are_listed_chosen_and_read(tmp_path):
     assert selected_import.json()["ownedCandidates"] == 2
     assert auto_import.status_code == 200
     assert auto_import.json()["ownedCandidates"] == 2
-    assert len(weapon_search) == 1
-    assert "raw token probe" in weapon_search[0]["notes"]
+    assert _names(client.app.state.database) == ["Clay", "Iron Sword"]
+
+
+def test_the_player_is_told_that_a_save_cannot_be_read(tmp_path):
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+
+    response = client.post("/api/imports/manual", files=[("files", ("Realm_A.cerimal", b"no save", "application/octet-stream"))])
+
+    assert response.status_code == 422
+    assert "Realm_A.cerimal cannot be read" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(("world_events", "expected"), [({900: 0}, [2]), ({900: 1}, [1, 2])], ids=["closed", "open"])
@@ -952,7 +797,6 @@ def test_goods_of_a_closed_shop_are_not_imported(tmp_path, monkeypatch, world_ev
     monkeypatch.setattr(save_import_module, "parse_cerimal_documents", lambda content: ["document"])
     monkeypatch.setattr(save_import_module, "realm_progress_from_cerimal_document", lambda *args: ({}, world_events))
     monkeypatch.setattr(save_import_module, "inventory_snapshots_from_cerimal_document", lambda *args: [hat, thumb])
-    monkeypatch.setattr(save_import_module, "persistent_item_snapshots_from_cerimal_document", lambda *args: [{**hat, "itemPath": "PersistentItemInstance@byte:12"}])
 
     candidates = parse_decoded_cerimal_inventory_candidates(
         source,

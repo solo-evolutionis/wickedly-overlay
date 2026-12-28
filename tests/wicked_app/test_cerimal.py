@@ -10,8 +10,6 @@ from app.wicked_app import cerimal as cerimal_module
 from app.wicked_app.cerimal import (
     inventory_snapshots_from_cerimal_document,
     parse_cerimal_documents,
-    parse_cerimal_documents,
-    persistent_item_snapshots_from_cerimal_document,
 )
 
 
@@ -399,57 +397,12 @@ def test_activity_inventory_snapshots_label_vendor_and_generated_rewards():
     assert snapshots[1]["sourceGuids"] == ["555"]
 
 
-def test_persistent_item_snapshots_scan_unreachable_item_instances_by_asset_guid():
-    item_guid = 145050438693965008
-    content = (
-        b"\x02"
-        + b"\x02"
-        + b"\x00"
-        + item_guid.to_bytes(8, "little")
-        + struct.pack("<ii", 3, 11)
-        + struct.pack("<ii", 4, 67)
-    )
-    document = parse_cerimal_documents(_doc(_realm_inventory_schema(), b"\x00", content))[0]
-
-    assert persistent_item_snapshots_from_cerimal_document(document, {item_guid}) == [
-        {
-            "index": 3,
-            "itemPath": "PersistentItemInstance@byte:3",
-            "assetGuid": str(item_guid),
-            "level": 11,
-            "rarityNum": 3,
-            "durability": 67,
-            "stackCount": 4,
-            "slotNum": -1,
-            "runeGuids": [],
-            "enchantmentGuids": [],
-            "enchantmentQualities": [],
-            "enchantmentExaltStacks": [],
-            "traitGuid": "",
-        }
-    ]
-
-
-def test_persistent_item_guid_hits_scans_content_once_for_all_asset_guids():
-    from app.wicked_app import cerimal as cerimal_module
-
-    guid_a = 145050438693965008
-    guid_b = 145050438693965999
-    content = b"\x00" + guid_a.to_bytes(8, "little") + b"\x01\x02" + guid_b.to_bytes(8, "little")
-
-    assert cerimal_module._persistent_item_guid_hits(content, {guid_a, guid_b}) == [
-        (1, guid_a),
-        (11, guid_b),
-    ]
-
-
 def test_blittable_layout_reuses_schema_cache():
     from app.wicked_app import cerimal as cerimal_module
 
     document = parse_cerimal_documents(_doc(_realm_inventory_schema(item_kind=2), b"\x00", b"\x02\x00"))[0]
     schema = cerimal_module._parse_schema(document.schema)
-    item_ref = cerimal_module._named_type_ref(schema, "Quantum.PersistentItemInstance")
-    assert item_ref is not None
+    item_ref = cerimal_module._TypeRef("named", bytes.fromhex("20000000000000000000000000000003"))
 
     counter = {"calls": 0}
     original = cerimal_module._primitive_size_align
@@ -470,63 +423,6 @@ def test_blittable_layout_reuses_schema_cache():
         cerimal_module._primitive_size_align = original
 
     assert second_pass_calls == 0
-
-
-def test_persistent_item_snapshots_skip_malformed_guid_hits():
-    item_guid = 145050438693965008
-    content = b"\x02" + item_guid.to_bytes(8, "little") + (b"\xff" * 2048)
-    document = parse_cerimal_documents(_doc(_realm_inventory_schema(), b"\x00", content))[0]
-
-    assert persistent_item_snapshots_from_cerimal_document(document, {item_guid}) == []
-
-
-def test_bytes_that_look_like_an_item_do_not_read_the_rest_of_the_save(monkeypatch):
-    from app.wicked_app import cerimal as cerimal_module
-
-    item_guid = 145050438693965008
-    content = b"\x02" + item_guid.to_bytes(8, "little") + (b"\xff" * 100_000)
-    document = parse_cerimal_documents(_doc(_realm_inventory_schema(), b"\x00", content))[0]
-    sizes = []
-    original = cerimal_module._parse_value
-
-    def recording_parse_value(type_ref, schema, reader, *rest):
-        sizes.append(len(reader.data))
-        return original(type_ref, schema, reader, *rest)
-
-    monkeypatch.setattr(cerimal_module, "_parse_value", recording_parse_value)
-
-    assert persistent_item_snapshots_from_cerimal_document(document, {item_guid}) == []
-    assert 0 < max(sizes) <= cerimal_module.LARGEST_ITEM_BYTES
-
-
-def test_persistent_item_snapshots_skip_implausible_stack_hits():
-    item_guid = 145050438693965008
-    content = (
-        b"\x02"
-        + item_guid.to_bytes(8, "little")
-        + struct.pack("<ii", 3, 11)
-        + struct.pack("<ii", 4, 1288568832)
-        + struct.pack("<ii", 4, 67)
-    )
-    document = parse_cerimal_documents(_doc(_realm_inventory_schema(), b"\x00", content))[0]
-
-    assert persistent_item_snapshots_from_cerimal_document(document, {item_guid}) == []
-
-
-def test_scanned_item_validation_rejects_implausible_creation_level():
-    is_scanned = __import__("app.wicked_app.cerimal", fromlist=["_is_scanned_item_instance"])._is_scanned_item_instance
-
-    assert not is_scanned(
-        {
-            "ItemData": {"Id": 145050438693965008},
-            "Level": 1,
-            "CreationLevel": -1,
-            "Rarity": 2,
-            "Stack": {"Count": 1},
-            "Durability": {"Durability": 90},
-        },
-        145050438693965008,
-    )
 
 
 def _schema(definitions: list[tuple[bytes, str, int, bytes, int]], root: bytes) -> bytes:

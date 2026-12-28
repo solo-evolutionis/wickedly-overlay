@@ -108,8 +108,7 @@ def test_sold_items_are_buybacks_and_not_storage():
     assert MERCHANTS.describe(snapshot, {}) == {"storageLabel": "Sold, can buy back"}
 
 
-def test_items_found_by_guessing_have_no_known_place():
-    assert owned_source_kind("Realm.cerimal", {"itemPath": "PersistentItemInstance@byte:12"}) == "unknown"
+def test_items_in_a_chest_belong_to_the_realm():
     assert owned_source_kind("Realm.cerimal", {"itemPath": "PersistentInventories[1].Inventory.Items[0]"}) == "realm"
 
 

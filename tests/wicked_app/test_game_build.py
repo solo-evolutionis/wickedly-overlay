@@ -163,7 +163,8 @@ def test_different_catalogue_and_save_builds_give_a_warning(tmp_path, monkeypatc
         lambda *args, **kwargs: UnityCatalogueResult(items=(_unity_item("Helm"),), gaps=()),
     )
     root = tmp_path / "saves"
-    _write(root / "SavesPTR202611" / STEAM_ID / "200" / f"Character_{GUID}.cerimal")
+    empty_save = _doc(_realm_inventory_schema(), b"\x00", b"\x02\x02\x00")
+    _write(root / "SavesPTR202611" / STEAM_ID / "200" / f"Character_{GUID}.cerimal", empty_save)
     client = TestClient(create_app(AppSettings(data_root=tmp_path / "data", game_install=game, save_root=root)))
     client.post("/api/updates/game")
 
@@ -171,7 +172,7 @@ def test_different_catalogue_and_save_builds_give_a_warning(tmp_path, monkeypatc
     assert client.get("/api/status").json()["warnings"] == []
 
     _install(tmp_path, build=300)
-    _write(root / "SavesPTR202611" / STEAM_ID / "300" / f"Character_{GUID}.cerimal")
+    _write(root / "SavesPTR202611" / STEAM_ID / "300" / f"Character_{GUID}.cerimal", empty_save)
     [import_warning] = client.post("/api/imports/auto").json()["warnings"]
     status = client.get("/api/status").json()
 

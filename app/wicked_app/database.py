@@ -40,8 +40,6 @@ DEFAULT_CATEGORIES: tuple[tuple[str, str, str], ...] = (
     ("house-items", "House Items", "housing"),
 )
 SEARCH_LIMIT_MAX = 5000
-DIAGNOSTIC_SOURCE_LOCATION_PREFIXES = ("byte:", "assetguid@byte:", "persistentiteminstance@byte:")
-TRUSTED_OWNED_CONFIDENCE = 0.5
 EQUIPMENT_ITEM_CATEGORIES = {"armor", "quivers", "rings", "shields", "weapons"}
 
 
@@ -241,6 +239,7 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             for slug, display_name, group_name in DEFAULT_CATEGORIES
         ],
     )
+    connection.execute("delete from owned_items where source_location like '%byte:%'")  # guesses of version 1.0
     _refresh_derived_fact_tables(connection)
     rebuild_catalogue_enchantment_modifier_bridge(connection)
     connection.commit()
@@ -369,45 +368,6 @@ def _bounded_search_limit(limit: int) -> int:
 def _search_like_pattern(query: str) -> str:
     tokens = [token for token in re.split(r"\s+", str(query or "").strip().lower()) if token]
     return f"%{'%'.join(tokens)}%"
-
-
-def find_catalogue_id_for_identifier(connection: sqlite3.Connection, identifier: str) -> str | None:
-    for identifier_type, identifier_value in _catalogue_identifier_query_candidates(identifier):
-        row = connection.execute(
-            """
-            select c.catalogue_id
-            from catalogue_local_fact f
-            join catalogue_items c on c.catalogue_id = f.catalogue_id
-            where f.identifier_type = ?
-              and f.identifier_value = ?
-            order by
-                case when c.record_type = 'category' then 1 else 0 end,
-                c.display_name
-            limit 1
-            """,
-            (identifier_type, identifier_value),
-        ).fetchone()
-        if row is not None:
-            return str(row["catalogue_id"])
-    rows = connection.execute(
-        """
-        select catalogue_id, raw_identifiers
-        from catalogue_items
-        where raw_identifiers like ?
-        order by
-            case when record_type = 'category' then 1 else 0 end,
-            display_name
-        """,
-        (f"%{identifier}%",),
-    ).fetchall()
-    for row in rows:
-        try:
-            raw_identifiers = json.loads(row["raw_identifiers"])
-        except json.JSONDecodeError:
-            continue
-        if identifier in raw_identifiers:
-            return str(row["catalogue_id"])
-    return None
 
 
 def catalogue_item_asset_guid_index(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -649,36 +609,11 @@ def search_owned_items(
     connection: sqlite3.Connection,
     query: str,
     limit: int = 50,
-    *,
-    include_diagnostics: bool = False,
 ) -> list[dict[str, Any]]:
     pattern = _search_like_pattern(query)
     safe_limit = _bounded_search_limit(limit)
-    filters = [
-        """(
-              lower(o.search_text) like ?
-           or lower(c.search_text) like ?
-           or lower(c.catalogue_id) like ?
-           or lower(c.display_name) like ?
-           or lower(c.raw_identifiers) like ?
-           or lower(o.modifier_rolls) like ?
-        )"""
-    ]
-    params: list[Any] = [pattern, pattern, pattern, pattern, pattern, pattern]
-    diagnostic_filter = (
-        ""
-        if include_diagnostics
-        else (
-            f"and o.catalogue_id is not null "
-            f"and o.parser_confidence >= {TRUSTED_OWNED_CONFIDENCE} "
-            "and coalesce(c.image_path, '') != '' "
-            f"and {' and '.join(_diagnostic_source_location_clauses())}"
-        )
-    )
-    where_clause = " and ".join(filters)
-    params.append(safe_limit)
     rows = connection.execute(
-        f"""
+        """
         select o.owned_id, o.import_run_id, o.source_file_copy, o.source_location,
                o.raw_identifiers, o.raw_fields, o.catalogue_id, o.quantity, o.modifier_rolls,
                o.parser_confidence, o.notes,
@@ -688,15 +623,19 @@ def search_owned_items(
                c.image_path as catalogue_image_path
         from owned_items o
         left join catalogue_items c on c.catalogue_id = o.catalogue_id
-        where {where_clause}
-        {diagnostic_filter}
+        where lower(o.search_text) like ?
+           or lower(c.search_text) like ?
+           or lower(c.catalogue_id) like ?
+           or lower(c.display_name) like ?
+           or lower(c.raw_identifiers) like ?
+           or lower(o.modifier_rolls) like ?
         order by
             case when o.catalogue_id is null then 1 else 0 end,
             c.display_name collate nocase,
             o.source_location collate nocase
         limit ?
         """,
-        params,
+        (pattern, pattern, pattern, pattern, pattern, pattern, safe_limit),
     ).fetchall()
     items = [
         _decode_json_fields(
@@ -710,7 +649,6 @@ def search_owned_items(
     modifier_lookup_cache = _catalogue_modifier_lookup_cache(connection, include_enchantment_refs=True)
     for item in items:
         item["source_kind"] = _owned_source_kind(item.get("source_file_copy"), item.get("raw_fields"))
-        item["trust_status"] = _owned_trust_status(item)
         item["display"] = _build_owned_display(connection, item, lookup_cache=modifier_lookup_cache)
     return items
 
@@ -738,8 +676,6 @@ def owned_source_kind(source_file_copy: Any, raw_fields: Any = None) -> str:
     storage_kind = _normalize_storage_kind(raw.get("storageKind"))
     if storage_kind:
         return storage_kind
-    if _is_diagnostic_source_location(raw.get("itemPath")):
-        return "unknown"
     source_name = Path(str(source_file_copy or "")).name.lower()
     if "_character" in source_name or "character" in source_name:
         return "character"
@@ -775,18 +711,6 @@ def _is_junk_catalogue_row(row: dict[str, Any]) -> bool:
 
 def _owned_source_kind(source_file_copy: Any, raw_fields: Any = None) -> str:
     return owned_source_kind(source_file_copy, raw_fields)
-
-
-def _owned_trust_status(item: dict[str, Any]) -> str:
-    if _is_diagnostic_source_location(item.get("source_location")):
-        return "diagnostic"
-    if (
-        item.get("catalogue_id")
-        and float(item.get("parser_confidence") or 0) >= TRUSTED_OWNED_CONFIDENCE
-        and item.get("catalogue_image_path")
-    ):
-        return "trusted"
-    return "diagnostic"
 
 
 def _decode_json_field(value: Any, fallback: Any) -> Any:
@@ -1063,25 +987,6 @@ def _typed_identifier_token(value: Any) -> tuple[str, str] | None:
     return identifier_type, numeric_value
 
 
-def _catalogue_identifier_query_candidates(identifier: Any) -> list[tuple[str, str]]:
-    stripped = str(identifier or "").strip()
-    if not stripped:
-        return []
-    candidates: list[tuple[str, str]] = []
-
-    def add(identifier_type: str, identifier_value: str) -> None:
-        key = (identifier_type, identifier_value)
-        if key not in candidates:
-            candidates.append(key)
-
-    if typed_identifier := _typed_identifier_token(stripped):
-        add(*typed_identifier)
-    if typed_identifier is None and (asset_guid := _asset_guid_value(stripped)):
-        add("assetGuid", asset_guid)
-    add("rawIdentifier", stripped)
-    return candidates
-
-
 def _catalogue_asset_guid_rows(
     connection: sqlite3.Connection,
     record_types: tuple[str, ...],
@@ -1116,15 +1021,6 @@ def _string_list(value: Any) -> list[str]:
 
 def _normalize_match_key(value: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
-
-
-def _is_diagnostic_source_location(source_location: Any) -> bool:
-    normalized = str(source_location or "").strip().lower()
-    return any(normalized.startswith(prefix) for prefix in DIAGNOSTIC_SOURCE_LOCATION_PREFIXES)
-
-
-def _diagnostic_source_location_clauses(column_expr: str = "lower(o.source_location)") -> list[str]:
-    return [f"{column_expr} not like '{prefix}%'" if not prefix.endswith("%") else f"{column_expr} not like '{prefix}'" for prefix in DIAGNOSTIC_SOURCE_LOCATION_PREFIXES]
 
 
 def _clamp_quality(value: float) -> float:

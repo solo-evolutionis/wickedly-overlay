@@ -78,11 +78,15 @@ def test_every_owned_item_is_listed_with_its_place(tmp_path: Path):
     }
 
 
-def test_guessed_items_are_not_shown(tmp_path: Path):
+def test_guesses_of_an_older_version_are_removed(tmp_path: Path):
     connection = _database(tmp_path)
-    _owned(connection, _catalogue(connection, "ghost", "Ghost Sword"), 1, itemPath="PersistentItemInstance@byte:12")
+    for guid, place in enumerate(("PersistentItemInstance@byte:12", "assetGuid@byte:42", "byte:1")):
+        _owned(connection, _catalogue(connection, f"ghost-{guid}", "Ghost Sword"), guid, itemPath=place, save="Realm_1")
+    _owned(connection, _catalogue(connection, "real", "Real Sword"), 9)
 
-    assert player_items(connection)["items"] == []
+    initialize_database(connection)
+
+    assert list(_places(connection)) == ["Real Sword"]
 
 
 def test_trade_counts_what_the_player_holds_but_not_what_a_shop_holds(tmp_path: Path):

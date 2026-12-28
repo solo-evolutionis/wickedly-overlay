@@ -13,7 +13,6 @@ from app.wicked_app.database import (
     rebuild_catalogue_enchantment_modifier_bridge,
     DEFAULT_CATEGORIES,
     connect_database,
-    find_catalogue_id_for_identifier,
     find_catalogue_modifier_for_ref,
     initialize_database,
     search_owned_items,
@@ -143,7 +142,6 @@ def test_search_owned_items_finds_a_name_and_tells_the_source(tmp_path):
 
     assert [row["owned_id"] for row in rows] == ["owned:helm"]
     assert rows[0]["source_kind"] == "character"
-    assert rows[0]["trust_status"] == "trusted"
 
 
 def test_search_owned_items_indexes_modifier_catalogue_lookups(tmp_path):
@@ -521,76 +519,6 @@ def test_enrich_owned_modifier_uses_lookup_cache_for_hidden_enchantment_ref_asse
     assert enriched["catalogue_id"] == "local:enchantment:regular"
 
 
-def test_find_catalogue_id_for_identifier_resolves_asset_guid_and_numeric_identifier_forms(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-
-    asset_guid = 3309518401243604794
-    catalogue_id = "local:item:chipped-amethyst"
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": catalogue_id,
-            "record_type": "item",
-            "display_name": "Chipped Amethyst",
-            "category_slug": "quick-items",
-            "image_path": "assets/catalogue/chipped-amethyst.png",
-            "raw_identifiers": [f"assetGuid:{asset_guid}"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-
-    assert find_catalogue_id_for_identifier(connection, f"assetGuid:{asset_guid}") == catalogue_id
-    assert find_catalogue_id_for_identifier(connection, str(asset_guid)) == catalogue_id
-
-
-def test_find_catalogue_id_for_identifier_resolves_related_weapon_family_guid_tokens(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-
-    catalogue_id = "local:item:boarskin-tusk"
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": catalogue_id,
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["assetGuid:101"],
-            "source_metadata": {
-                "identifiers": [
-                    "armamentAssetGuid:202",
-                    "actionSelectionAssetGuid:303",
-                    "colliderAssetGuid:404",
-                ]
-            },
-            "extraction_status": "unity-qdb",
-        },
-    )
-
-    assert find_catalogue_id_for_identifier(connection, "armamentAssetGuid:202") == catalogue_id
-    assert find_catalogue_id_for_identifier(connection, "actionSelectionAssetGuid:303") == catalogue_id
-    assert find_catalogue_id_for_identifier(connection, "colliderAssetGuid:404") == catalogue_id
-
-    rows = connection.execute(
-        """
-        select identifier_type, identifier_value
-        from catalogue_local_fact
-        where catalogue_id = ?
-        order by identifier_type, identifier_value
-        """,
-        (catalogue_id,),
-    ).fetchall()
-
-    assert ("armamentAssetGuid", "202") in {(row["identifier_type"], row["identifier_value"]) for row in rows}
-    assert ("actionSelectionAssetGuid", "303") in {(row["identifier_type"], row["identifier_value"]) for row in rows}
-    assert ("colliderAssetGuid", "404") in {(row["identifier_type"], row["identifier_value"]) for row in rows}
-    assert {(row["identifier_type"], row["identifier_value"]) for row in rows if row["identifier_type"] == "assetGuid"} == {
-        ("assetGuid", "101")
-    }
-
-
 def test_search_owned_items_includes_display_for_pending_rolls_and_missing_item_metadata(tmp_path):
     connection = connect_database(tmp_path / "wicked.sqlite3")
     initialize_database(connection)
@@ -740,89 +668,6 @@ def test_search_owned_items_displays_explicitly_decoded_level_state_and_stats(tm
     assert display["stats"] == {"status": "decoded", "values": {"armor": 42, "poise": 7}, "displayText": None}
 
 
-def test_search_owned_items_hides_unmatched_diagnostics_by_default(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:boarskin-tusk",
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["boarskinTusk", "assetGuid:982731936155127218"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:trusted",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "assetGuid@byte:42",
-            "raw_identifiers": ["assetGuid:982731936155127218"],
-            "catalogue_id": "local:item:boarskin-tusk",
-            "parser_confidence": 0.65,
-            "notes": "Catalogue asset reference probe from copied save bytes; item identity matched by local Unity asset GUID.",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:diagnostic",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "byte:1",
-            "raw_identifiers": ["Quantum.AssetRefHeroItemData"],
-            "catalogue_id": None,
-            "parser_confidence": 0.1,
-            "notes": "Low-confidence raw token probe from copied save bytes; not a full .cerimal decode.",
-        },
-    )
-
-    default_rows = search_owned_items(connection, "", limit=10)
-    diagnostic_rows = search_owned_items(connection, "", limit=10, include_diagnostics=True)
-
-    assert default_rows == []
-    assert {row["owned_id"] for row in diagnostic_rows} == {"owned:trusted", "owned:diagnostic"}
-
-
-def test_search_owned_items_hides_low_confidence_catalogue_matches_by_default(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:boarskin-tusk",
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["boarskinTusk"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:matched-raw-token",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "byte:1",
-            "raw_identifiers": ["boarskinTusk"],
-            "catalogue_id": "local:item:boarskin-tusk",
-            "parser_confidence": 0.1,
-            "notes": "Low-confidence raw token probe from copied save bytes; identifier happened to match catalogue data.",
-        },
-    )
-
-    assert search_owned_items(connection, "Boarskin", limit=10) == []
-    diagnostic_rows = search_owned_items(connection, "Boarskin", limit=10, include_diagnostics=True)
-    assert [row["owned_id"] for row in diagnostic_rows] == ["owned:matched-raw-token"]
-
-
 def test_search_owned_items_matches_trusted_rows_by_catalogue_category_text(tmp_path):
     connection = connect_database(tmp_path / "wicked.sqlite3")
     initialize_database(connection)
@@ -853,60 +698,12 @@ def test_search_owned_items_matches_trusted_rows_by_catalogue_category_text(tmp_
             "notes": "Decoded CERIMAL item instance.",
         },
     )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:diagnostic",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "byte:1",
-            "raw_identifiers": ["weapons"],
-            "catalogue_id": None,
-            "parser_confidence": 0.1,
-            "notes": "Low-confidence diagnostic probe.",
-        },
-    )
 
     rows = search_owned_items(connection, "weapons", limit=10)
 
     assert [row["owned_id"] for row in rows] == ["owned:trusted"]
     assert rows[0]["catalogue_category_slug"] == "weapons"
     assert rows[0]["catalogue_subcategory"] == "1Handed / axes"
-
-
-def test_search_owned_items_hides_catalogue_backed_probe_matches_by_default(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:item:boarskin-tusk",
-            "record_type": "item",
-            "display_name": "Boarskin Tusk",
-            "category_slug": "weapons",
-            "image_path": "assets/catalogue/boarskin-tusk.png",
-            "raw_identifiers": ["boarskinTusk"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_owned_item(
-        connection,
-        {
-            "owned_id": "owned:probe",
-            "import_run_id": "run",
-            "source_file_copy": "character.cerimal",
-            "source_location": "assetGuid@byte:42",
-            "raw_identifiers": ["assetGuid:982731936155127218"],
-            "catalogue_id": "local:item:boarskin-tusk",
-            "parser_confidence": 0.65,
-            "notes": "Trusted catalogue match from copied save bytes.",
-        },
-    )
-
-    assert search_owned_items(connection, "Boarskin", limit=10) == []
-    diagnostic_rows = search_owned_items(connection, "Boarskin", limit=10, include_diagnostics=True)
-    assert [row["owned_id"] for row in diagnostic_rows] == ["owned:probe"]
-    assert diagnostic_rows[0]["trust_status"] == "diagnostic"
 
 
 def test_upsert_owned_item_self_heals_modifier_rolls_to_catalogue_metadata(tmp_path):

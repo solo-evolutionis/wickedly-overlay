@@ -24,7 +24,7 @@ def client(tmp_path):
     bundle = game / "NoRestForTheWicked_Data" / "StreamingAssets" / "aa" / "StandaloneWindows64" / "qdb_assets_all_test.bundle"
     bundle.parent.mkdir(parents=True)
     bundle.write_bytes(b"not a real bundle")
-    return TestClient(api.create_app(AppSettings(data_root=tmp_path / "data", game_install=game, save_root=None)))
+    return TestClient(api.create_app(AppSettings(data_root=tmp_path / "data", game_install=game, save_root=tmp_path / "saves")))
 
 
 def _read_game(client, monkeypatch, *items):
@@ -43,7 +43,7 @@ def test_a_game_read_replaces_the_item_list(client, monkeypatch):
     first = _read_game(client, monkeypatch, HELM)
     second = _read_game(client, monkeypatch, {**HELM, "catalogue_id": "local:item:axe", "display_name": "Axe"})
 
-    assert (first.status_code, first.json()) == (200, {"items": 1})
+    assert (first.status_code, first.json()) == (200, {"items": 1, "warnings": []})
     assert second.status_code == 200
     assert _names(client) == ["Axe"]
 
@@ -66,8 +66,19 @@ def test_your_items_stay_but_lose_their_link_until_the_save_is_read(client, monk
 
     _read_game(client, monkeypatch, HELM)
 
-    [item] = search_owned_items(client.app.state.database, "", include_diagnostics=True)
+    [item] = search_owned_items(client.app.state.database, "")
     assert item["catalogue_id"] is None
+
+
+def test_the_game_is_read_even_when_the_save_cannot_be_read(client, monkeypatch, tmp_path):
+    save = tmp_path / "saves" / "DataStore" / "100" / "Realm_A.cerimal"
+    save.parent.mkdir(parents=True)
+    save.write_bytes(b"no save")
+
+    [warning] = _read_game(client, monkeypatch, HELM).json()["warnings"]
+
+    assert "Realm_A.cerimal cannot be read" in warning
+    assert _names(client) == ["Reaper's Grimace"]
 
 
 def test_a_missing_game_gives_a_clear_message(tmp_path):

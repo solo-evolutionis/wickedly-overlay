@@ -14,7 +14,6 @@ MAGIC = b"CERIMAL"
 HEADER_SIZE = 28
 COMPRESSION_NONE = 0
 COMPRESSION_ZSTD_SAVE_DATA = 1
-LARGEST_ITEM_BYTES = 16_384  # the largest item in 16 saves was 200 bytes
 
 
 @dataclass(frozen=True)
@@ -209,63 +208,6 @@ def class_progress_from_cerimal_document(
     ]
 
 
-def persistent_item_snapshots_from_cerimal_document(
-    document: CerimalDocument,
-    asset_guids: set[int],
-    dictionary: bytes | None = None,
-) -> list[dict[str, Any]]:
-    if not asset_guids:
-        return []
-    schema = _parse_schema(document.schema)
-    item_ref = _named_type_ref(schema, "Quantum.PersistentItemInstance")
-    if item_ref is None:
-        return []
-    content = _document_content_payload(document, dictionary)
-    snapshots: list[dict[str, Any]] = []
-    seen_offsets: set[int] = set()
-    for offset, guid in _persistent_item_guid_hits(content, asset_guids):
-        if offset in seen_offsets:
-            continue
-        seen_offsets.add(offset)
-        try:
-            # Bytes that only look like an item can ask for the whole rest of the save.
-            item = _parse_value(item_ref, schema, _Reader(content[offset : offset + LARGEST_ITEM_BYTES]), 0, [], ())
-        except (RecursionError, ValueError, KeyError, struct.error):
-            item = None
-        if _is_scanned_item_instance(item, guid):
-            snapshots.append(_snapshot_from_item_instance(item, offset, f"PersistentItemInstance@byte:{offset}", -1))
-    return sorted(snapshots, key=lambda snapshot: int(snapshot["index"]))
-
-
-def _persistent_item_guid_hits(content: bytes, asset_guids: set[int]) -> list[tuple[int, int]]:
-    if not asset_guids or len(content) < 8:
-        return []
-    hits: list[tuple[int, int]] = []
-    for offset in range(0, len(content) - 7):
-        guid = int.from_bytes(content[offset : offset + 8], "little", signed=False)
-        if guid in asset_guids:
-            hits.append((offset, guid))
-    return hits
-
-
-def _is_scanned_item_instance(item: Any, asset_guid: int) -> bool:
-    level = _node_int(_find(item, "Level"))
-    creation_level = _node_int(_find(item, "CreationLevel"))
-    rarity = _node_int(_find(item, "Rarity"))
-    stack_count = _node_int(_find(item, "Stack.Count"))
-    durability = _node_int(_find(item, "Durability.Durability"))
-    return (
-        _node_int(_find(item, "ItemData.Id")) == asset_guid
-        and level is not None
-        and 0 <= level <= 999
-        and (creation_level is None or 0 <= creation_level <= 999)
-        and rarity is not None
-        and 0 <= rarity <= 10
-        and (stack_count is None or 0 <= stack_count <= 9999)
-        and (durability is None or 0 <= durability <= 100)
-    )
-
-
 def _parse_cerimal_document_at(data: bytes, base_offset: int) -> CerimalDocument:
     if len(data) - base_offset < HEADER_SIZE:
         raise ValueError("CERIMAL data is shorter than the header")
@@ -412,13 +354,6 @@ def _parse_schema(schema: bytes) -> _Schema:
 
 def _parse_content_root(schema: _Schema, content: bytes) -> Any:
     return _parse_node(schema.root_type_ref, schema, _Reader(content), [], ())
-
-
-def _named_type_ref(schema: _Schema, type_name: str) -> _TypeRef | None:
-    for guid, type_def in schema.type_defs.items():
-        if type_def.name == type_name:
-            return _TypeRef("named", guid)
-    return None
 
 
 def _document_content_payload(document: CerimalDocument, dictionary: bytes | None) -> bytes:
