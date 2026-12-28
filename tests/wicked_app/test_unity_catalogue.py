@@ -224,7 +224,6 @@ def test_normalize_unity_modifier_record_builds_selectable_enhancement():
     assert "physicalDamageIncreasedModifierA" in item["raw_identifiers"]
     assert "enchantments.physicalDamageIncreased.Description" in item["raw_identifiers"]
     assert item["modifier_data"]["template"] == "Physical Damage increased by {0}"
-    assert item["modifier_data"]["linkedEnchantmentRefs"] == ["physicalDamageIncreased"]
     assert item["modifier_data"]["facetEffects"] == []
     assert item["modifier_data"]["displayStatus"] == "catalogue_template_decoded"
 
@@ -289,7 +288,6 @@ def test_normalize_unity_modifier_record_classifies_known_facet():
         {"text": "Stamina Regen increased"},
         {"text": "Focus Gain reduced"},
     ]
-    assert record["modifier_data"]["linkedEnchantmentRefs"] == ["Agile"]
 
 
 def test_normalize_unity_modifier_record_classifies_keyword_facet_name_ref():
@@ -318,7 +316,6 @@ def test_normalize_unity_modifier_record_classifies_keyword_facet_name_ref():
     assert record["category_slug"] == "facets"
     assert record["modifier_data"]["modifierSubtype"] == "facet"
     assert record["modifier_data"]["fixed"] is True
-    assert record["modifier_data"]["linkedEnchantmentRefs"] == ["staminaRegenIncreased1"]
 
 
 def test_normalize_unity_modifier_record_keeps_relation_metadata():

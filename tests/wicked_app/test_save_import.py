@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from app.wicked_app import save_import as save_import_module
 from app.wicked_app.api import create_app
 from app.wicked_app.database import (
+    catalogue_enchantment_asset_guid_index,
+    catalogue_item_asset_guid_index,
     connect_database,
     initialize_database,
     search_owned_items,
@@ -17,6 +19,7 @@ from app.wicked_app.database import (
     upsert_owned_item,
 )
 from app.wicked_app.merchants import Merchants
+from app.wicked_app.player_items import player_items
 from app.wicked_app.save_import import (
     UnreadableSave,
     import_save_files,
@@ -167,12 +170,10 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
         ]
 
     commit_flags: list[bool] = []
-    lookup_caches: list[object] = []
 
-    def recording_upsert(connection, item, *, commit=True, lookup_cache=None):
+    def recording_upsert(connection, item, *, commit=True):
         commit_flags.append(commit)
-        lookup_caches.append(lookup_cache)
-        return upsert_owned_item(connection, item, commit=commit, lookup_cache=lookup_cache)
+        return upsert_owned_item(connection, item, commit=commit)
 
     monkeypatch.setattr(save_import_module, "parse_decoded_cerimal_inventory_candidates", fake_decoded_candidates)
     monkeypatch.setattr(save_import_module, "upsert_owned_item", recording_upsert)
@@ -181,7 +182,6 @@ def test_import_save_files_batches_owned_item_commits(tmp_path, monkeypatch):
 
     assert result["ownedCandidates"] == 2
     assert commit_flags == [False, False]
-    assert all(cache is not None for cache in lookup_caches)
     assert connection.execute("select count(*) from owned_items").fetchone()[0] == 2
 
 
@@ -199,35 +199,6 @@ def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp
             "category_slug": "armor",
             "image_path": "assets/catalogue/mad-brambler-drapings.png",
             "raw_identifiers": ["madBramblerDrapings", f"assetGuid:{item_guid}"],
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:enchantment:physical-damage-increased",
-            "record_type": "enchantment-ref",
-            "display_name": "Physical Damage Increased",
-            "category_slug": "enchantments",
-            "raw_identifiers": ["physicalDamageIncreased", "assetGuid:1559287613257208805"],
-            "modifier_data": {"enchantmentId": "physicalDamageIncreased"},
-            "extraction_status": "unity-qdb",
-        },
-    )
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:modifier:physical-damage-increased",
-            "record_type": "enhancement",
-            "display_name": "Physical Damage increased by (3% - 10%)",
-            "category_slug": "enchantments",
-            "raw_identifiers": ["physicalDamageIncreasedModifierA"],
-            "modifier_data": {
-                "modifierSubtype": "enchantment",
-                "linkedEnchantmentRefs": ["physicalDamageIncreased"],
-                "range": {"min": 5, "max": 10},
-                "valueKind": "percent",
-            },
             "extraction_status": "unity-qdb",
         },
     )
@@ -263,10 +234,9 @@ def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp
         ],
         catalogue_asset_guid_enchantments=[
             {
-                "catalogue_id": "local:enchantment:physical-damage-increased",
-                "display_name": "Physical Damage Increased",
+                "display_name": "Physical Damage increased by {0}",
+                "template": "Physical Damage increased by {0}",
                 "asset_guid": enchantment_guid,
-                "enchantment_id": "physicalDamageIncreased",
                 "raw_identifiers": ["physicalDamageIncreased", "assetGuid:1559287613257208805"],
             }
         ],
@@ -287,44 +257,49 @@ def test_inventory_snapshot_candidates_store_decoded_item_fields_and_quality(tmp
     }
     assert row["modifier_rolls"][0]["qualityNormalized"] == 0.5
     assert row["modifier_rolls"][0]["exaltStacks"] == 4
-    assert row["display"]["modifiers"][0]["displayText"] == "8% (range 5%-10%)"
+    assert row["display"]["modifiers"][0]["displayText"] == "Quality 50%"
 
 
-def test_snapshot_modifier_rolls_use_the_link_table():
-    save_guid = 2760465371861477670
-    local_modifier_guid = 3175340243274484125
+def test_an_enchantment_shows_the_text_that_the_game_links_to_its_id(tmp_path):
+    connection = connect_database(tmp_path / "wicked.sqlite3")
+    initialize_database(connection)
+    for record_type, name, identifiers, modifier_data in (
+        ("item", "Ring", ["assetGuid:1"], {}),
+        ("enhancement", "Damage Taken increased by {0}", ["damageResistanceReduced"], {"template": "Damage Taken increased by {0}"}),
+        ("enchantment-ref", "Damage Resistance Reduced", ["damageResistanceReduced", "assetGuid:2"], {"effectText": "Parry disabled"}),
+        ("enchantment-ref", "Regular", ["regular", "assetGuid:3"], {"effectText": None}),
+    ):
+        upsert_catalogue_item(
+            connection,
+            {
+                "catalogue_id": f"local:{record_type}:{name}",
+                "record_type": record_type,
+                "display_name": name,
+                "raw_identifiers": identifiers,
+                "modifier_data": modifier_data,
+            },
+        )
 
-    rolls = save_import_module._snapshot_modifier_rolls(
-        {
-            "enchantmentGuids": [str(save_guid)],
-            "enchantmentQualities": ["14757507847240417280"],
-            "enchantmentExaltStacks": [0],
-        },
-        {},
-        {
-            save_guid: {
-                "catalogue_id": "local:modifier:durability-increased-modifier-a",
-                "display_name": "Durability increased by {0}",
-                "template": "Durability increased by {0}",
-                "asset_guid": local_modifier_guid,
-                "raw_identifiers": [f"assetGuid:{local_modifier_guid}"],
-                "modifierSubtype": "enchantment",
-                "linkedEnchantmentRefs": ["durabilityIncreased"],
-            }
-        },
+    [candidate] = inventory_snapshot_owned_candidates(
+        tmp_path / "character.cerimal",
+        import_run_id="run",
+        inventory_items=[{"assetGuid": "1", "enchantmentGuids": ["2", "3"], "enchantmentLevels": [4, 4]}],
+        catalogue_asset_guid_items=catalogue_item_asset_guid_index(connection),
+        catalogue_asset_guid_enchantments=catalogue_enchantment_asset_guid_index(connection),
     )
+    upsert_owned_item(connection, candidate)
+    [card] = player_items(connection)["items"]
 
-    assert len(rolls) == 1
-    assert rolls[0]["catalogue_id"] == "local:modifier:durability-increased-modifier-a"
-    assert rolls[0]["enhancement_id"] == "durabilityIncreased"
-    assert rolls[0]["display_name"] == "Durability increased by {0}"
+    assert [(effect["text"], effect["bad"], effect["readable"]) for effect in card["effects"]] == [
+        ("Parry disabled", True, True),
+        ("One effect that the app cannot read yet", False, False),
+    ]
 
 
 def test_snapshot_modifier_rolls_without_quality_are_not_scored():
     [roll] = save_import_module._snapshot_modifier_rolls(
         {"enchantmentGuids": ["5"], "enchantmentQualities": [None], "enchantmentExaltStacks": [0]},
-        {5: {"catalogue_id": "local:enchantment:attack", "display_name": "Attack"}},
-        {},
+        {5: {"display_name": "Attack"}},
     )
 
     assert roll["decodeStatus"] == "owned_roll_not_decoded"
@@ -332,7 +307,7 @@ def test_snapshot_modifier_rolls_without_quality_are_not_scored():
     assert "qualityNormalized" not in roll
 
 
-def test_inventory_snapshot_candidates_store_decoded_trait_as_facet(tmp_path):
+def test_inventory_snapshot_candidates_store_the_text_of_a_trait(tmp_path):
     item_guid = 1379645004017653480
     trait_guid = 759202433192314993
 
@@ -365,10 +340,9 @@ def test_inventory_snapshot_candidates_store_decoded_trait_as_facet(tmp_path):
         ],
         catalogue_asset_guid_enchantments=[
             {
-                "catalogue_id": "local:enchantment:poise-damage-increased1",
-                "display_name": "Poise Damage Increased1",
+                "display_name": "Perfect Dodges grant 4 Kinship.",
+                "template": "Perfect Dodges grant 4 Kinship.",
                 "asset_guid": trait_guid,
-                "enchantment_id": "poiseDamageIncreased1",
                 "raw_identifiers": ["poiseDamageIncreased1", "assetGuid:759202433192314993"],
             }
         ],
@@ -377,20 +351,15 @@ def test_inventory_snapshot_candidates_store_decoded_trait_as_facet(tmp_path):
     assert candidate["raw_fields"]["traitGuid"] == str(trait_guid)
     assert candidate["modifier_rolls"] == [
         {
-            "catalogue_id": "local:enchantment:poise-damage-increased1",
-            "enhancement_id": "poiseDamageIncreased1",
-            "display_name": "Poise Damage Increased1",
-            "template": None,
-            "range": None,
-            "valueKind": None,
-            "modifierSubtype": "facet",
-            "facetEffects": None,
-            "linkedEnchantmentRefs": None,
+            "display_name": "Perfect Dodges grant 4 Kinship.",
+            "template": "Perfect Dodges grant 4 Kinship.",
+            "polarity": "unknown",
+            "fixed": True,
             "raw_identifiers": ["poiseDamageIncreased1", "assetGuid:759202433192314993"],
             "source_location": "inventory-trait",
             "value_text": None,
             "currentValue": None,
-            "decodeStatus": "decoded",
+            "decodeStatus": "owned_roll_not_decoded",
         }
     ]
 

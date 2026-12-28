@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from app.wicked_app.modifier_metadata import (
-    canonical_modifier_ref,
     classify_modifier_subtype,
     infer_polarity,
     infer_value_kind,
@@ -20,11 +19,6 @@ def test_parse_value_range_extracts_percent_and_flat_ranges():
     assert parse_value_range("Physical Damage increased by {0}") is None
     assert parse_value_range("Physical Damage increased by {0}%") is None
     assert parse_value_range("Running will not decrease Stamina") is None
-
-
-def test_canonical_modifier_ref_strips_trailing_modifier_suffixes_only():
-    assert canonical_modifier_ref("staminaRegenIncreased1ModifierA") == "staminaRegenIncreased1"
-    assert canonical_modifier_ref("staminaRegenIncreased1") == "staminaRegenIncreased1"
 
 
 def test_parse_value_range_keeps_unresolved_templates_conservative():

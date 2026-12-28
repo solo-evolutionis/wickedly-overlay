@@ -83,6 +83,7 @@ def test_guesses_of_an_older_version_are_removed(tmp_path: Path):
     for guid, place in enumerate(("PersistentItemInstance@byte:12", "assetGuid@byte:42", "byte:1")):
         _owned(connection, _catalogue(connection, f"ghost-{guid}", "Ghost Sword"), guid, itemPath=place, save="Realm_1")
     _owned(connection, _catalogue(connection, "real", "Real Sword"), 9)
+    connection.execute("create table catalogue_local_fact (metadata text)")  # only version 1.0 has this table
 
     initialize_database(connection)
 

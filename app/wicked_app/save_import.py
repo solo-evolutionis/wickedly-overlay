@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from .database import (
-    _catalogue_modifier_lookup_cache,
-    catalogue_enchantment_modifier_bridge_index,
     catalogue_enchantment_asset_guid_index,
     catalogue_item_asset_guid_index,
     merchant_sources,
@@ -25,6 +23,7 @@ from .cerimal import (
 )
 from .game_rules import value_at_level
 from .merchants import Merchants
+from .modifier_metadata import infer_polarity
 from .owned_display import _format_numeric
 from .file_safety import copy_source_file
 from .item_history import record_item_history
@@ -62,14 +61,11 @@ def inventory_snapshot_owned_candidates(
     inventory_items: list[dict[str, Any]],
     catalogue_asset_guid_items: list[dict[str, object]],
     catalogue_asset_guid_enchantments: list[dict[str, object]],
-    modifier_bridge_by_guid: dict[int, dict[str, object]] | None = None,
     source_identity: Path | str | None = None,
 ) -> list[dict[str, object]]:
     stable_source_identity = source_identity or source_copy
     items_by_guid = _records_by_asset_guid(catalogue_asset_guid_items)
     enchantments_by_guid = _records_by_asset_guid(catalogue_asset_guid_enchantments)
-    if modifier_bridge_by_guid is None:
-        modifier_bridge_by_guid = {}
     candidates: list[dict[str, object]] = []
 
     for fallback_index, snapshot in enumerate(inventory_items):
@@ -125,7 +121,6 @@ def inventory_snapshot_owned_candidates(
                     *_snapshot_modifier_rolls(
                         snapshot,
                         enchantments_by_guid,
-                        modifier_bridge_by_guid,
                         two_handed=bool(item.get("two_handed")),
                     ),
                     *_snapshot_trait_rolls(snapshot, enchantments_by_guid),
@@ -144,7 +139,6 @@ def parse_decoded_cerimal_inventory_candidates(
     import_run_id: str,
     catalogue_asset_guid_items: list[dict[str, object]],
     catalogue_asset_guid_enchantments: list[dict[str, object]],
-    modifier_bridge_by_guid: dict[int, dict[str, object]] | None = None,
     source_identity: Path | str | None = None,
     cerimal_dictionary: bytes | None = None,
     merchants: Merchants = Merchants(),
@@ -172,7 +166,6 @@ def parse_decoded_cerimal_inventory_candidates(
         inventory_items=inventory_items,
         catalogue_asset_guid_items=catalogue_asset_guid_items,
         catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
-        modifier_bridge_by_guid=modifier_bridge_by_guid,
         source_identity=source_identity,
     )
 
@@ -268,145 +261,90 @@ def _snapshot_note(snapshot: dict[str, Any]) -> str:
 def _snapshot_modifier_rolls(
     snapshot: dict[str, Any],
     enchantments_by_guid: dict[int, dict[str, object]],
-    modifier_bridge_by_guid: dict[int, dict[str, object]] | None = None,
     *,
     two_handed: bool = False,
 ) -> list[dict[str, object]]:
-    guids = snapshot.get("enchantmentGuids") if isinstance(snapshot.get("enchantmentGuids"), list) else []
-    qualities = snapshot.get("enchantmentQualities") if isinstance(snapshot.get("enchantmentQualities"), list) else []
-    exalt_stacks = (
-        snapshot.get("enchantmentExaltStacks")
-        if isinstance(snapshot.get("enchantmentExaltStacks"), list)
-        else []
+    qualities, levels, exalt_stacks = (
+        snapshot.get(field) or [] for field in ("enchantmentQualities", "enchantmentLevels", "enchantmentExaltStacks")
     )
-    levels = snapshot.get("enchantmentLevels") if isinstance(snapshot.get("enchantmentLevels"), list) else []
     rolls: list[dict[str, object]] = []
-    for index, guid_value in enumerate(guids):
-        guid = _int_or_none(guid_value)
-        level = _int_or_none(levels[index]) if index < len(levels) else None
-        enchantment = enchantments_by_guid.get(guid) if guid is not None and level is not None else None
-        if enchantment is not None and enchantment.get("valueCurve"):
-            rolls.append(_build_level_roll_record(enchantment, level, index, exalt_stacks, two_handed))
+    for index, guid in enumerate(snapshot.get("enchantmentGuids") or []):
+        enchantment = enchantments_by_guid.get(_int_or_none(guid))
+        if enchantment is None:
             continue
-        record = modifier_bridge_by_guid.get(guid) if guid is not None and modifier_bridge_by_guid else None
-        if record is None:
-            record = enchantments_by_guid.get(guid) if guid is not None else None
-        if guid is None or record is None:
-            continue
-        rolls.append(_build_modifier_roll_record(record, qualities, index, exalt_stacks))
+        roll = {
+            **_text_roll(enchantment, f"inventory-enchantment:{index}"),
+            "exaltStacks": _int_or_none(_at(exalt_stacks, index)),
+        }
+        level, quality = _int_or_none(_at(levels, index)), _at(qualities, index)
+        if level is not None and enchantment.get("valueCurve"):
+            roll.update(_level_fields(enchantment, level, roll["exaltStacks"], two_handed))
+        elif quality is not None:
+            roll.update(_quality_fields(quality))
+        rolls.append(roll)
     return rolls
+
+
+def _at(values: list[Any], index: int) -> Any:
+    return values[index] if index < len(values) else None
 
 
 def _snapshot_trait_rolls(
     snapshot: dict[str, Any],
     enchantments_by_guid: dict[int, dict[str, object]],
 ) -> list[dict[str, object]]:
-    guid = _int_or_none(snapshot.get("traitGuid"))
-    record = enchantments_by_guid.get(guid) if guid is not None else None
-    if guid is None or record is None:
-        return []
-    raw_identifiers = record.get("raw_identifiers") if isinstance(record.get("raw_identifiers"), list) else []
-    return [
-        {
-            "catalogue_id": record.get("catalogue_id"),
-            "enhancement_id": record.get("enchantment_id") or record.get("display_name"),
-            "display_name": record.get("display_name"),
-            "template": record.get("template"),
-            "range": record.get("range"),
-            "valueKind": record.get("valueKind"),
-            "modifierSubtype": record.get("modifierSubtype") or "facet",
-            "facetEffects": record.get("facetEffects"),
-            "linkedEnchantmentRefs": record.get("linkedEnchantmentRefs"),
-            "raw_identifiers": raw_identifiers,
-            "source_location": "inventory-trait",
-            "value_text": None,
-            "currentValue": None,
-            "decodeStatus": "decoded",
-        }
-    ]
+    trait = enchantments_by_guid.get(_int_or_none(snapshot.get("traitGuid")))
+    return [] if trait is None else [_text_roll(trait, "inventory-trait")]
+
+
+def _text_roll(enchantment: dict[str, object], source_location: str) -> dict[str, object]:
+    template = enchantment.get("template")
+    return {
+        "display_name": enchantment.get("display_name"),
+        "template": template,
+        "polarity": infer_polarity(template),
+        "fixed": bool(template) and "{" not in template,
+        "raw_identifiers": enchantment.get("raw_identifiers"),
+        "source_location": source_location,
+        "value_text": None,
+        "currentValue": None,
+        "decodeStatus": "owned_roll_not_decoded",
+    }
 
 
 def _quality_fields(raw_quality: Any) -> dict[str, object]:
     raw = _int_or_none(raw_quality) or 0
     fixed = raw // QUALITY_DIVISOR if raw else 0
     normalized = min(1.0, fixed / QUALITY_FIXED_ONE) if fixed else 0.0
+    percent = round(normalized * 100, 2)
     return {
         "qualityRaw": str(raw),
         "qualityFixed": fixed,
         "qualityNormalized": normalized,
-        "qualityPercent": round(normalized * 100, 2),
+        "qualityPercent": percent,
+        "value_text": f"Quality {percent:g}%",
+        "decodeStatus": "decoded",
     }
 
 
-def _quality_text(quality_normalized: object) -> str:
-    if not isinstance(quality_normalized, (int, float)):
-        return "Quality 0%"
-    percent = round(float(quality_normalized) * 100, 2)
-    text = str(int(percent)) if percent.is_integer() else f"{percent:.2f}".rstrip("0").rstrip(".")
-    return f"Quality {text}%"
-
-
-def _build_modifier_roll_record(
-    record: dict[str, object],
-    qualities: list[Any],
-    index: int,
-    exalt_stacks: list[Any],
-) -> dict[str, Any]:
-    raw_quality = qualities[index] if index < len(qualities) else None
-    has_quality = raw_quality is not None
-    quality = _quality_fields(raw_quality) if has_quality else {}
-    quality_text = _quality_text(quality.get("qualityNormalized")) if has_quality else None
-    raw_identifiers = record.get("raw_identifiers") if isinstance(record.get("raw_identifiers"), list) else []
-    linked_refs = record.get("linkedEnchantmentRefs") if isinstance(record.get("linkedEnchantmentRefs"), list) else []
-    enhancement_id = record.get("enchantment_id")
-    if enhancement_id is None and linked_refs:
-        enhancement_id = linked_refs[0]
-    return {
-        "catalogue_id": record.get("catalogue_id"),
-        "enhancement_id": enhancement_id or record.get("display_name"),
-        "display_name": record.get("display_name"),
-        "template": record.get("template"),
-        "range": record.get("range"),
-        "valueKind": record.get("valueKind"),
-        "modifierSubtype": record.get("modifierSubtype") or "enchantment",
-        "facetEffects": record.get("facetEffects"),
-        "linkedEnchantmentRefs": linked_refs,
-        "raw_identifiers": raw_identifiers,
-        "source_location": f"inventory-enchantment:{index}",
-        "value_text": quality_text,
-        "currentValue": None,
-        "decodeStatus": "decoded" if has_quality else "owned_roll_not_decoded",
-        "exaltStacks": _int_or_none(exalt_stacks[index]) if index < len(exalt_stacks) else None,
-        **quality,
+def _level_fields(
+    enchantment: dict[str, object], level: int, exalt_stacks: int | None, two_handed: bool
+) -> dict[str, object]:
+    fields = {
+        "enchantmentLevel": level,
+        "polarity": None,  # the word "reduced" does not make a value bad: a reduced cost is good
+        **{field: enchantment.get(field) for field in ("range", "valueKind", "qualityDirection")},
     }
-
-
-def _build_level_roll_record(
-    enchantment: dict[str, object],
-    level: int,
-    index: int,
-    exalt_stacks: list[Any],
-    two_handed: bool,
-) -> dict[str, Any]:
-    roll = _build_modifier_roll_record(enchantment, [], index, exalt_stacks)
-    roll["enchantmentLevel"] = level
-    roll["rangeSource"] = enchantment.get("rangeSource")
-    roll["qualityDirection"] = enchantment.get("qualityDirection")
     value = value_at_level(enchantment["valueCurve"], level)
+    value_text = _format_numeric(value, enchantment.get("valueKind"))
     # How exalting and two-handed doubling change the shown value is not proven yet.
     unproven_bonus = [
-        *(["exalted"] if roll["exaltStacks"] else []),
+        *(["exalted"] if exalt_stacks else []),
         *(["two-handed"] if two_handed and enchantment.get("doublesOnTwoHanded") else []),
     ]
     if unproven_bonus:
-        base_value = _format_numeric(value, enchantment.get("valueKind"))
-        return {**roll, "baseValueText": f"{base_value} before the {' and '.join(unproven_bonus)} bonus"}
-    return {
-        **roll,
-        "currentValue": value,
-        "value_text": _format_numeric(value, enchantment.get("valueKind")),
-        "decodeStatus": "decoded",
-    }
+        return {**fields, "baseValueText": f"{value_text} before the {' and '.join(unproven_bonus)} bonus"}
+    return {**fields, "currentValue": value, "value_text": value_text, "decodeStatus": "decoded"}
 
 
 def import_save_files(
@@ -421,8 +359,6 @@ def import_save_files(
     owned_candidates: list[dict[str, object]] = []
     catalogue_asset_guid_items = catalogue_item_asset_guid_index(connection)
     catalogue_asset_guid_enchantments = catalogue_enchantment_asset_guid_index(connection)
-    modifier_bridge_by_guid = catalogue_enchantment_modifier_bridge_index(connection)
-    modifier_lookup_cache = _catalogue_modifier_lookup_cache(connection, include_enchantment_refs=True)
     activity_names, trade_costs, first_talks = merchant_sources(connection)
     merchants = Merchants(
         activity_names,
@@ -457,7 +393,6 @@ def import_save_files(
             import_run_id=import_run_id,
             catalogue_asset_guid_items=catalogue_asset_guid_items,
             catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
-            modifier_bridge_by_guid=modifier_bridge_by_guid,
             source_identity=source_identity,
             cerimal_dictionary=cerimal_dictionary,
             merchants=merchants,
@@ -471,7 +406,7 @@ def import_save_files(
         if progress := _class_progress(Path(copied["copiedPath"]), cerimal_dictionary):
             replace_class_progress(connection, progress)
     for candidate in owned_candidates:
-        upsert_owned_item(connection, candidate, commit=False, lookup_cache=modifier_lookup_cache)
+        upsert_owned_item(connection, candidate, commit=False)
 
     record_item_history(connection, files, max(path.stat().st_mtime for path in files))
     connection.commit()

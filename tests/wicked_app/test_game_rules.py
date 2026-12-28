@@ -6,14 +6,7 @@ import pytest
 import zstandard
 
 from app.wicked_app import save_import as save_import_module
-from app.wicked_app.database import (
-    connect_database,
-    initialize_database,
-    _enrich_owned_modifier,
-    _modifier_quality_score,
-    _normalize_owned_modifier_roll,
-    upsert_catalogue_item,
-)
+from app.wicked_app.database import _modifier_quality_score
 from app.wicked_app.game_build import GAME_DATA_DIR, SAVE_DICTIONARY_SIZE
 from app.wicked_app.game_rules import (
     EnchantmentValues,
@@ -161,51 +154,35 @@ def _catalogue_items():
     )
 
 
-def _roll(level, exalt=0, two_handed=False):
+def _roll(level=None, exalt=0, two_handed=False, quality=None):
     enchantment = _catalogue_items()[0]
-    record = {**enchantment["modifier_data"], "catalogue_id": enchantment["catalogue_id"], "display_name": enchantment["display_name"]}
+    record = {**enchantment["modifier_data"], "display_name": enchantment["display_name"]}
     [roll] = save_import_module._snapshot_modifier_rolls(
-        {"enchantmentGuids": ["1"], "enchantmentLevels": [level], "enchantmentExaltStacks": [exalt]},
+        {
+            "enchantmentGuids": ["1"],
+            "enchantmentLevels": [level],
+            "enchantmentExaltStacks": [exalt],
+            "enchantmentQualities": [quality],
+        },
         {1: record},
         two_handed=two_handed,
     )
     return roll
 
 
-def test_saved_level_gives_a_value_and_a_score(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    for item in _catalogue_items():
-        upsert_catalogue_item(connection, item)
-
-    enriched, _ = _enrich_owned_modifier(connection, _roll(2))
-    display = _build_modifier_display(enriched)
+def test_saved_level_gives_a_value_and_a_score():
+    roll = _roll(2)
+    display = _build_modifier_display(roll)
 
     assert display["displayText"] == "34% (range 30%-50%)"
-    assert _modifier_quality_score(enriched, display) == pytest.approx(0.2)
+    assert _modifier_quality_score(roll, display) == pytest.approx(0.2)
 
 
-def test_roll_keeps_its_own_range_when_another_enchantment_has_the_same_name(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    other = EnchantmentValues(((0, 10), (10, 10)), "percent")
-    upsert_catalogue_item(
-        connection,
-        {
-            "catalogue_id": "local:modifier:bomb",
-            "record_type": "enhancement",
-            "display_name": "Bomb Damage increased by {0}",
-            "category_slug": "enchantments",
-            "raw_identifiers": ["bomb"],
-            "modifier_data": {"modifierSubtype": "enchantment", **other.as_modifier_data()},
-        },
-    )
+def test_older_quality_rolls_do_not_use_the_ranges_of_this_build():
+    roll = _roll(quality="9223325240971522048")
 
-    normalized, _ = _normalize_owned_modifier_roll(connection, _roll(2))
-    enriched, _ = _enrich_owned_modifier(connection, normalized)
-
-    assert normalized["catalogue_id"] == "local:modifier:bomb"
-    assert enriched["range"] == {"min": 30, "max": 50}
+    assert (roll["display_name"], roll["value_text"]) == ("Bomb Damage increased by {0}", "Quality 50%")
+    assert "range" not in roll
 
 
 def test_modifier_row_shows_the_range_of_all_variants():
@@ -239,18 +216,6 @@ def test_a_shared_text_names_the_status_of_its_enchantment():
     assert enchantment["modifier_data"]["effectText"] == "{0} chance to gain Fervor on Parry"
     assert enchantment["modifier_data"]["fits"] == 64
     assert modifier["modifier_data"]["template"] == modifier["display_name"] == "{0} chance to gain Fervor on Parry"
-
-
-def test_older_quality_rolls_do_not_use_the_ranges_of_this_build(tmp_path):
-    connection = connect_database(tmp_path / "wicked.sqlite3")
-    initialize_database(connection)
-    for item in _catalogue_items():
-        upsert_catalogue_item(connection, item)
-    older = {"catalogue_id": "local:enchantment:bomb", "qualityNormalized": 0.5, "decodeStatus": "decoded"}
-
-    enriched, _ = _enrich_owned_modifier(connection, older)
-
-    assert not enriched.get("range")
 
 
 @pytest.mark.parametrize("unclear", [{"exalt": 1}, {"two_handed": True}])

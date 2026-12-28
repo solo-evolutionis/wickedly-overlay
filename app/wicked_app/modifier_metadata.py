@@ -6,7 +6,6 @@ import re
 RANGE_PATTERN = re.compile(r"\((-?\d+(?:\.\d+)?)%?\s*-\s*(-?\d+(?:\.\d+)?)%?\)")
 NUMBER_PATTERN = re.compile(r"(?<![A-Za-z])-?\d+(?:\.\d+)?")
 UNRESOLVED_PLACEHOLDER_PATTERN = re.compile(r"\{\d+\}%?")
-TRAILING_MODIFIER_SUFFIX_PATTERN = re.compile(r"Modifier[A-Z]+$")
 WHITESPACE_PATTERN = re.compile(r"\s+")
 FACET_NAMES = {
     "agile",
@@ -80,13 +79,6 @@ FIXED_ENCHANTMENT_TEMPLATES = {
     "swap max health and max focus",
     "unrepairable",
 }
-
-
-def canonical_modifier_ref(raw_name: str) -> str:
-    value = str(raw_name or "").strip()
-    if not value:
-        return ""
-    return TRAILING_MODIFIER_SUFFIX_PATTERN.sub("", value)
 
 
 def split_facet_effects(text: str) -> list[dict[str, str]]:

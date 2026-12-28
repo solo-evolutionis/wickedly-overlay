@@ -8,7 +8,6 @@ from typing import Any
 from .game_build import BUNDLE_PATTERNS, find_bundles
 from .game_ui import PictureWriter, export_game_ui, export_merchant_faces
 from .modifier_metadata import (
-    canonical_modifier_ref,
     classify_modifier_subtype,
     infer_polarity,
     infer_value_kind,
@@ -340,7 +339,6 @@ def normalize_unity_modifier_record(
     )
     category_slug = "facets" if modifier_subtype == "facet" else "enchantments"
     value_range = parse_value_range(template)
-    linked_enchantment_refs = _dedupe([canonical_modifier_ref(raw_name)])
     facet_effects = []
     if modifier_subtype == "facet":
         facet_effects = split_facet_effects(
@@ -353,7 +351,6 @@ def normalize_unity_modifier_record(
         "descriptionId": description_id,
         "unityClass": script_class,
         "modifierSubtype": modifier_subtype,
-        "linkedEnchantmentRefs": linked_enchantment_refs,
         "facetEffects": facet_effects,
         "displayStatus": "catalogue_template_decoded",
         "range": value_range,
@@ -364,7 +361,6 @@ def normalize_unity_modifier_record(
             text=template,
             value_kind=value_kind,
         ),
-        "rangeSource": "localized-template" if value_range else None,
     }
     if relation_metadata:
         modifier_data.update(relation_metadata)

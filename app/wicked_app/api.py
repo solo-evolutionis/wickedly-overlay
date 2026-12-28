@@ -24,7 +24,6 @@ from .database import (
     recorded_game_build,
     connect_database,
     initialize_database,
-    rebuild_catalogue_enchantment_modifier_bridge,
     upsert_catalogue_item,
     replace_character_classes,
     replace_merchant_sources,
@@ -306,7 +305,6 @@ def create_app(
         clear_game_catalogue_snapshot(writer)
         for item in items:
             upsert_catalogue_item(writer, item)
-        rebuild_catalogue_enchantment_modifier_bridge(writer)
         replace_merchant_sources(writer, result.activity_names, rules.trade_costs if rules else {}, rules.first_talks if rules else {})
         replace_character_classes(writer, result.class_names, rules.character_classes if rules else {})
         record_game_build(writer, "catalogue", installed_build_number(app_settings.game_install))
