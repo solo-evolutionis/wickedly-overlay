@@ -61,12 +61,16 @@ def _enchantments(connection: sqlite3.Connection) -> list[dict[str, object]]:
     for row in connection.execute("select modifier_data from catalogue_items where record_type = 'enchantment-ref'"):
         data = json.loads(row["modifier_data"])
         rarity = ENCHANTMENT_RARITIES.get(data.get("enchantmentKind"))
-        label = _clean_modifier_display_name(data.get("effectText"), "")
+        label = effect_label(data)
         if rarity and label and data["fits"]:
-            label = label[0].upper() + label[1:]
             entry = found.setdefault((label.lower(), rarity), {"key": label.lower(), "label": label, "rarity": rarity, "fits": 0})
             entry["fits"] = int(entry["fits"]) | data["fits"]
     return sorted(found.values(), key=lambda entry: str(entry["key"]))
+
+
+def effect_label(data: dict[str, object]) -> str:
+    label = _clean_modifier_display_name(data.get("effectText"), "")
+    return label[:1].upper() + label[1:]
 
 
 def _item(row: dict[str, object], data: dict[str, object]) -> dict[str, object]:

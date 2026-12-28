@@ -28,16 +28,27 @@ EMBER = "Essence Ember"
 
 
 def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
-    rows = connection.execute("select id, name, pieces, active from builds order by name collate nocase, id")
-    return [{"id": row["id"], "name": row["name"], "pieces": json.loads(row["pieces"]), "active": bool(row["active"])} for row in rows]
+    rows = connection.execute("select id, name, pieces, traits, active from builds order by name collate nocase, id")
+    return [
+        {
+            "id": row["id"],
+            "name": row["name"],
+            "pieces": json.loads(row["pieces"]),
+            "traits": json.loads(row["traits"]),
+            "active": bool(row["active"]),
+        }
+        for row in rows
+    ]
 
 
-def save_build(connection: sqlite3.Connection, name: str, pieces: list[dict[str, Any]], build_id: int | None = None) -> int:
-    values = (name, json.dumps(pieces))
+def save_build(
+    connection: sqlite3.Connection, name: str, pieces: list[dict[str, Any]], traits: list[dict[str, Any]], build_id: int | None = None
+) -> int:
+    values = (name, json.dumps(pieces), json.dumps(traits))
     if build_id is None:
-        build_id = connection.execute("insert into builds (name, pieces) values (?, ?)", values).lastrowid
+        build_id = connection.execute("insert into builds (name, pieces, traits) values (?, ?, ?)", values).lastrowid
         activate_build(connection, build_id)
-    elif not connection.execute("update builds set name = ?, pieces = ? where id = ?", (*values, build_id)).rowcount:
+    elif not connection.execute("update builds set name = ?, pieces = ?, traits = ? where id = ?", (*values, build_id)).rowcount:
         raise LookupError("That build does not exist any more.")
     connection.commit()
     return build_id
@@ -56,6 +67,10 @@ def delete_build(connection: sqlite3.Connection, build_id: int) -> None:
     connection.commit()
 
 
+def trait_name(asset_name: str) -> str:
+    return readable_name(asset_name.rpartition("Trait")[2])
+
+
 def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     rune_names = {
         identifier.removeprefix("assetGuid:"): row["display_name"]
@@ -67,7 +82,8 @@ def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     def unlocks(entries: str, unlocked: set[str]) -> list[dict[str, Any]]:
         return [
             {
-                "name": rune_names.get(str(guid)) or readable_name(name.rpartition("Trait")[2]),
+                "id": str(guid),
+                "name": rune_names.get(str(guid)) or trait_name(name),
                 "cost": cost,
                 "unlocked": str(guid) in unlocked,
             }
@@ -198,22 +214,26 @@ def _matches(piece: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]
     return [effect for effect in card["effects"] if effect["key"] in wanted]
 
 
+def _has_rarity(piece: dict[str, Any], card: dict[str, Any]) -> bool:
+    return piece["rarity"] in ("any", card["rarity"])
+
+
 def _is_copy(piece: dict[str, Any], card: dict[str, Any]) -> bool:
     if piece.get("catalogueId"):
         return card["catalogueId"] == piece["catalogueId"]
     is_useful = _tier(card) == HAVE or bool(_matches(piece, card))
-    return card["slot"] == piece["slot"] and card["rarity"] == piece["rarity"] and is_useful
+    return card["slot"] == piece["slot"] and _has_rarity(piece, card) and is_useful
 
 
 def _copy_rank(piece: dict[str, Any], card: dict[str, Any]) -> tuple[Any, ...]:
     matches = _matches(piece, card)
     rolls = sum(effect["score"] or 0 for effect in matches)
-    return card["rarity"] != piece["rarity"], -len(matches), card["place"] != "equipped", -rolls, -(card["level"] or 0)
+    return not _has_rarity(piece, card), -len(matches), card["place"] != "equipped", -rolls, -(card["level"] or 0)
 
 
 def _base_tier(piece: dict[str, Any], card: dict[str, Any]) -> float:
     # An owned copy of the wrong rarity is worse than the right one for sale, and better than one that comes later.
-    is_wrong_rarity = _tier(card) == HAVE and card["rarity"] != piece["rarity"]
+    is_wrong_rarity = _tier(card) == HAVE and not _has_rarity(piece, card)
     return (NOW + LATER) / 2 if is_wrong_rarity else _tier(card)
 
 
@@ -242,7 +262,7 @@ def _better_copies(
         if card["id"] not in base_ids
         and _tier(card) == NOW
         and _is_copy(piece, card)
-        and card["rarity"] == piece["rarity"]
+        and _has_rarity(piece, card)
         and len(_matches(piece, card)) > len(_matches(piece, base))
     ]
     return sorted(copies, key=lambda card: _copy_rank(piece, card))
@@ -257,7 +277,7 @@ def _donor_cards(
         if card["slot"] not in (None, "ring")
         and card["id"] not in base_ids
         and card["place"] != "equipped"
-        and card["rarity"] == piece["rarity"]
+        and _has_rarity(piece, card)
         for effect in card["effects"]
         if effect["key"] == key and fits_slot(effect["fits"], piece["slot"])
     ]
@@ -265,7 +285,7 @@ def _donor_cards(
 
 
 def _rarity_problem(piece: dict[str, Any], base: dict[str, Any]) -> str:
-    return "" if base["rarity"] == piece["rarity"] else f"This one is {base['rarity']}. The build needs a {piece['rarity']} one."
+    return "" if _has_rarity(piece, base) else f"This one is {base['rarity']}. The build needs a {piece['rarity']} one."
 
 
 def _transfer_problem(piece: dict[str, Any], base: dict[str, Any] | None) -> str:

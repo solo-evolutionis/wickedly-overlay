@@ -201,3 +201,13 @@ def test_class_rows_come_from_the_character_save(monkeypatch):
 
     assert cerimal.class_progress_from_cerimal_document(character) == [{"number": 9, "points": 42, "earned": 100, "unlocked": ["5"]}]
     assert cerimal.class_progress_from_cerimal_document(SimpleNamespace(root_type="Quantum.RealmContents")) == []
+
+
+def test_any_rarity_takes_the_copy_that_the_player_has():
+    owned = _card("hood", place="equipped", rarity="plagued")
+    for_sale = _card("shop hood", place="shop", rarity="common", catalogueId="item:hood")
+
+    advice = _advice([_piece(rarity="any", catalogueId="item:hood", name="Hood")], [for_sale, owned])
+
+    assert advice["pieces"][0]["base"] == {"status": "done", "cardId": "hood", "note": ""}
+    assert "shop hood" not in advice["cards"]

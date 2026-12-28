@@ -86,6 +86,7 @@ function showNeeds(work, panel, build, advice, { edit, remove }) {
       el("button", { type: "button", class: "link", onclick: () => remove(build) }, "Delete build"),
     ),
     ...advice.pieces.map((piece) => pieceNeeds(piece, panel)),
+    build.traits.length ? traitNeeds(build.traits) : "",
     ...(advice.pieces.length ? [] : [emptyState("This build is empty", "Add the items of your build.", el("button", { type: "button", class: "button", onclick: () => edit(build) }, "Add items"))]),
   );
   const first = advice.pieces.map((piece) => cardOf(piece.base.cardId)).find(Boolean);
@@ -128,6 +129,20 @@ function pieceNeeds(piece, panel) {
   );
 }
 
+function unlockRow(entry, points, source = "") {
+  const cost = entry.cost <= points ? `${entry.cost} points, you can pay` : `${entry.cost} points`;
+  return el("li", { class: entry.unlocked ? "" : "is-locked" }, el("span", {}, entry.name || "Unnamed"), el("span", {}, `${source}${entry.unlocked ? "Unlocked" : cost}`));
+}
+
+function traitNeeds(traits) {
+  const rows = traits.map((trait) => {
+    const source = store.builds.classes.find((entry) => entry.traits.some(({ id }) => id === trait.id));
+    if (!source) return el("li", { class: "is-locked" }, el("span", {}, trait.name), el("span", {}, "Not in this version of the game"));
+    return unlockRow(source.traits.find(({ id }) => id === trait.id), source.points, `${source.name}: `);
+  });
+  return el("section", { class: "group" }, el("h2", {}, "Traits"), el("ul", { class: "unlocks" }, rows));
+}
+
 function showClasses(work, classes) {
   if (!classes.length) {
     work.replaceChildren(el("h1", {}, "Classes"), emptyState("Read the game again", "The app does not know the classes yet. Open Settings and read the game.", el("a", { class: "button", href: "#settings" }, "Open Settings")));
@@ -139,7 +154,7 @@ function showClasses(work, classes) {
       "div",
       {},
       el("h3", {}, title),
-      el("ul", { class: "unlocks" }, entries.map((entry) => el("li", { class: entry.unlocked ? "" : "is-locked" }, el("span", {}, entry.name || "Unnamed"), el("span", {}, entry.unlocked ? "Unlocked" : entry.cost <= points ? `${entry.cost} points, you can pay` : `${entry.cost} points`)))),
+      el("ul", { class: "unlocks" }, entries.map((entry) => unlockRow(entry, points))),
     );
   const block = (entry) =>
     el(
