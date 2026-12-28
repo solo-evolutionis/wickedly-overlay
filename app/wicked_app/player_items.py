@@ -1,0 +1,231 @@
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections import Counter
+from pathlib import Path
+from typing import Any, Iterable
+
+from .database import (
+    EQUIPMENT_ITEM_CATEGORIES,
+    SEARCH_LIMIT_MAX,
+    _clean_modifier_display_name,
+    _modifier_quality_score,
+    search_owned_items,
+)
+from .equipment import slot_of
+from .item_history import OWNED_KINDS, first_seen_times, item_key
+from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
+from .owned_display import _format_numeric
+from .rolls import item_word, judge_score, judge_step
+
+
+REWARD = "generated_activity_reward"
+PLACEHOLDER = re.compile(r"\{\d+\}")
+BONUS_NOTE = re.compile(r" (before the .+ bonus)$")
+SLOT_ITEM_TYPES = {"BodyDataAsset": "Body armour", "PantsDataAsset": "Trousers", "GlovesDataAsset": "Gloves", "HelmDataAsset": "Helmet"}
+CATEGORY_NAMES = {"quivers": "Bow", "rings": "Ring", "shields": "Shield", "other-items": "Item", "quick-items": "Quick item"}
+WEAPON_NAMES = {"woodcuttersAxes": "Woodcutter's axe", "greatshields": "Great shield"}
+PORTRAIT_NAMES = {"Eleanor": "Eleanore", "Mira and Meri": "Mirabelle and Meriweather"}
+SINGULAR_ENDINGS = (("staves", "staff"), ("ives", "ife"), ("s", ""))
+KEEP_PLURAL = ("gauntlets", "daggers", "fists", "embers", "runes", "resources", "ingredients")
+
+
+def player_items(connection: sqlite3.Connection) -> dict[str, object]:
+    items = search_owned_items(connection, "", limit=SEARCH_LIMIT_MAX, include_diagnostics=True)
+    items = [item for item in items if item["source_kind"] != "unknown" and item.get("catalogue_display_name")]
+    item_types = dict(
+        connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")
+    )
+    limits, names = _enchantment_limits(connection), _gem_and_rune_names(connection)
+    held = Counter()
+    copies = Counter()
+    for item in items:
+        if item["source_kind"] in OWNED_KINDS:
+            held[item["raw_fields"].get("asset_guid")] += item.get("quantity") or 1
+            copies[item["catalogue_id"]] += 1
+    first_seen = first_seen_times(connection)
+    cards = []
+    for item in items:
+        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names)
+        card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
+        card["newAt"] = first_seen.get(card["key"])
+        card["owned"] = copies[item["catalogue_id"]]
+        if card["place"] == "trade":
+            card["price"] = [{**cost, "held": held[cost["id"]]} for cost in card["price"]]
+            card["affordable"] = bool(card["price"]) and all(cost["held"] >= cost["count"] for cost in card["price"])
+            for cost in card["price"]:
+                del cost["id"]
+        cards.append(card)
+    return {"items": cards, "save": _save_copy(items)}
+
+
+def item_card(
+    item: dict[str, Any],
+    item_type: str | None = None,
+    limits: dict[str, dict[str, Any]] | None = None,
+    names: dict[str, str] | None = None,
+) -> dict[str, object]:
+    raw = item.get("raw_fields") or {}
+    display = item["display"]
+    place = _place(item.get("source_kind"), raw)
+    item_level = display["itemLevel"].get("value")
+    effects = [
+        _effect_with_limits(modifier, shown, _limits_of(modifier, limits or {}), item_level)
+        for modifier, shown in zip(display.get("modifierRolls") or [], display.get("modifiers") or [])
+    ]
+    effects.sort(key=lambda effect: not effect["readable"])
+    rolls = [effect["roll"] for effect in effects if effect["roll"] is not None]
+    category = item.get("catalogue_category_slug")
+    return {
+        "id": item["owned_id"],
+        "catalogueId": item.get("catalogue_id"),
+        "name": item.get("catalogue_display_name") or "Unknown item",
+        "image": item.get("catalogue_image_path"),
+        "rarity": display["itemState"].get("kind") or "common",
+        "level": item_level,
+        "quantity": item.get("quantity") or 1,
+        "category": category,
+        "type": type_name(category, item.get("catalogue_subcategory"), item_type),
+        "gear": category in EQUIPMENT_ITEM_CATEGORIES,
+        "slot": slot_of(category, item_type),
+        "effects": effects,
+        "exalted": any(modifier.get("exaltStacks") for modifier in display.get("modifierRolls") or []),
+        "potential": raw.get("potential") or 0,
+        "gemSlots": raw.get("gemSlots") or 0,
+        "gems": [(names or {}).get(guid, "Unknown gem") for guid in raw.get("gems") or []],
+        "runes": [(names or {}).get(guid, "Unknown rune") for guid in raw.get("runes") or []],
+        "rerolls": raw.get("reRollCount") or 0,
+        "roll": max(rolls, default=None),
+        "rollWord": item_word({"effects": effects}),
+        "place": place,
+        "merchant": raw.get("merchant"),
+        "stockLevel": raw.get("stockLevel"),
+        "shopLevel": raw.get("shopLevel"),
+        "price": raw.get("tradePrice") or [],
+    }
+
+
+def type_name(category: str | None, subcategory: str | None, item_type: str | None = None) -> str:
+    if item_type in SLOT_ITEM_TYPES:
+        return SLOT_ITEM_TYPES[item_type]
+    if slot_of(category, item_type) == "offhand":
+        return "Off-hand"
+    if category in CATEGORY_NAMES:
+        return CATEGORY_NAMES[category]
+    if category == "armor":
+        return "Armour"
+    raw = (subcategory or "").split(" / ")[-1] if category in {"weapons", "tools"} else ""
+    if raw in WEAPON_NAMES:
+        return WEAPON_NAMES[raw]
+    words = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", raw or category or "item").replace("-", " ").lower()
+    if not words.endswith(KEEP_PLURAL):
+        words = next((words[: -len(end)] + new for end, new in SINGULAR_ENDINGS if words.endswith(end)), words)
+    return words.capitalize()
+
+
+def merchant_pictures(ui_root: Path, merchants: Iterable[str]) -> dict[str, str]:
+    pictures: dict[str, str] = {}
+    for merchant in merchants:
+        key = re.sub(r"[^a-z]", "", PORTRAIT_NAMES.get(merchant, merchant).lower())
+        for name in (f"portrait-{key}", f"portrait-villager{key}", f"shop-{key}"):
+            if (ui_root / f"{name}.png").is_file():
+                pictures[merchant] = f"assets/ui/{name}.png"
+                break
+    return pictures
+
+
+def _enchantment_limits(connection: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    limits = {}
+    for row in connection.execute("select raw_identifiers, modifier_data from catalogue_items where record_type = 'enchantment-ref'"):
+        data = json.loads(row["modifier_data"])
+        if "fits" in data:
+            for identifier in json.loads(row["raw_identifiers"]):
+                if identifier.startswith("assetGuid:"):
+                    limits[identifier] = data
+    return limits
+
+
+def _limits_of(modifier: dict[str, Any], limits: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    found = (limits[identifier] for identifier in modifier.get("raw_identifiers") or [] if identifier in limits)
+    return next(found, {"fits": 0, "group": 0})
+
+
+def _effect_with_limits(
+    modifier: dict[str, Any], shown: dict[str, Any], limits: dict[str, Any], item_level: int | None
+) -> dict[str, object]:
+    effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"]}
+    step, curve = modifier.get("enchantmentLevel"), limits.get("valueCurve") or []
+    shows_no_number = effect["readable"] and "{" not in str(modifier.get("template") or modifier.get("display_name"))
+    is_flat = bool(curve) and curve[0][1] == curve[-1][1]
+    effect["fixed"] = bool(shown.get("fixed")) or shows_no_number or is_flat
+    effect.update(word=None, roll=None)
+    if effect["fixed"]:
+        return effect
+    if step is not None and item_level is not None and curve and limits.get("levelLimits"):
+        judged = judge_step(step, item_level, curve, limits["levelLimits"])
+        best = {name: _format_numeric(judged[name], limits.get("valueKind")) for name in ("levelBest", "gameBest")}
+        return {**effect, **judged, **best}
+    return effect if effect["score"] is None else {**effect, **judge_score(effect["score"])}
+
+
+def _gem_and_rune_names(connection: sqlite3.Connection) -> dict[str, str]:
+    rows = connection.execute(
+        "select display_name, raw_identifiers from catalogue_items where category_slug in ('gems', 'runes') and record_type <> 'category'"
+    )
+    return {
+        identifier.removeprefix("assetGuid:"): row["display_name"]
+        for row in rows
+        for identifier in json.loads(row["raw_identifiers"])
+        if identifier.startswith("assetGuid:")
+    }
+
+
+def _place(source_kind: str | None, raw: dict[str, Any]) -> str:
+    if source_kind == VENDOR_TRADE:
+        return "trade"
+    if source_kind == VENDOR_BUYBACK:
+        return "sold"
+    if source_kind == VENDOR_STOCK:
+        return "later" if raw.get("inStock") is False else "shop"
+    if source_kind == REWARD:
+        return "reward"
+    if source_kind == "realm":
+        return "stash" if str(raw.get("itemPath") or "").startswith("PersistentInventories") else "quest"
+    slot = ((raw.get("stats") or {}).get("values") or {}).get("slot")
+    return "bag" if slot is None else "equipped"
+
+
+def _effect(modifier: dict[str, Any], shown: dict[str, Any]) -> dict[str, object]:
+    template = str(modifier.get("template") or modifier.get("display_name") or "")
+    label = _clean_modifier_display_name(template, template)
+    known = not (modifier.get("decodeStatus") == "owned_roll_not_decoded" and modifier.get("template") is None)
+    if not known:
+        label = template = "One effect that the app cannot read yet"
+    value, note = str(shown.get("displayText") or ""), ""
+    value = value.split(" (range ")[0]
+    if found := BONUS_NOTE.search(value):
+        value, note = value[: found.start()], f"Shown {found[1]}"
+    readable = shown.get("status") == "decoded" or bool(note)
+    value = value if readable and value != "Fixed effect" and "{" in template else ""
+    limits = shown.get("range") or {}
+    score = None if shown.get("fixed") else _modifier_quality_score(modifier, shown)
+    return {
+        "key": label.lower(),
+        "label": label,
+        "text": PLACEHOLDER.sub(value, template, count=1) if value else label,
+        "value": value,
+        "range": limits.get("displayText") if score is not None and limits.get("status") == "decoded" else None,
+        "score": None if score is None else round(score * 100),
+        "note": note,
+        "bad": modifier.get("polarity") == "negative",
+        "kind": modifier.get("modifierSubtype") or "enchantment",
+        "readable": known,
+    }
+
+
+def _save_copy(items: list[dict[str, Any]]) -> dict[str, object] | None:
+    copies = {Path(item["source_file_copy"]) for item in items}
+    times = [path.stat().st_mtime for path in copies if path.is_file()]
+    return {"savedAt": max(times)} if times else None

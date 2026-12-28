@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Wickedly Overlay</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script type="module" src="/static/main.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="top">
+      <span class="brand">Wickedly Overlay</span>
+      <nav class="tabs" aria-label="Pages">
+        <a href="#next">Next stop</a>
+        <a href="#items">My items</a>
+        <a href="#builds">Builds</a>
+        <a href="#database">Database</a>
+        <a href="#settings">Settings</a>
+      </nav>
+      <div class="save-state">
+        <a id="active-build" href="#builds" hidden></a>
+        <span id="save-age">Loading</span>
+      </div>
+    </header>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <main id="main" tabindex="-1"></main>
+  </body>
+</html>

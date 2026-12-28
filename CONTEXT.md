@@ -1,0 +1,43 @@
+# Wickedly Overlay
+
+The words this app uses for the items and builds of No Rest for the Wicked. The words on the screen, in the plans and in the code follow this list.
+
+## Rolls
+
+**Roll**:
+The strength that one enchantment got on one item. An item with three enchantments has three rolls.
+_Avoid_: Score, quality
+
+**Step**:
+The number from 0 to 10 behind a roll. The game turns it into the value that you see.
+_Avoid_: Enchantment level (three other things are already called a level)
+
+**Game range**:
+The lowest to the highest value that an enchantment can have on any item in the game, for example 5% to 15%.
+_Avoid_: Range (without saying which one)
+
+**Level range**:
+The part of the game range that an item can roll at its item level.
+_Avoid_: Cap, limit
+
+**Perfect roll**:
+A roll with the highest value of the game range. No item in the game can have more.
+_Avoid_: Max roll, full roll, god roll
+
+**Level best**:
+A roll with the highest value of its level range, below the highest value of the game range. If it is also the highest in the game, it is a perfect roll.
+_Avoid_: Peak (the name of an effect in the game), level cap roll
+
+**High, Fair, Low**:
+The place of a roll inside its level range: the top third below level best, the middle third, and the rest.
+_Avoid_: Good, great, decent (ranks in the game)
+
+**Fixed effect**:
+An enchantment that always has the same value. It has no roll, so it is never perfect.
+_Avoid_: Static roll
+
+## Shops
+
+**Open shop**:
+A shop whose merchant you have talked to. The app shows open shops only.
+_Avoid_: Unlocked shop, available shop

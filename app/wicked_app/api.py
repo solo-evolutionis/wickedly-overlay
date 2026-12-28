@@ -1,0 +1,570 @@
+from __future__ import annotations
+
+import sys
+import time
+import uuid
+from contextlib import asynccontextmanager, closing, contextmanager
+from email.message import Message
+from pathlib import Path
+from typing import Any, Callable, Iterator, Literal
+import threading
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.staticfiles import StaticFiles
+
+from .app_update import AppUpdate
+from .database import (
+    clear_game_catalogue_snapshot,
+    is_option_on,
+    set_option,
+    record_game_build,
+    recorded_game_build,
+    connect_database,
+    initialize_database,
+    rebuild_catalogue_enchantment_modifier_bridge,
+    upsert_catalogue_item,
+    replace_character_classes,
+    replace_merchant_sources,
+)
+from .local_only import LocalOnly
+from .lookup import lookup
+from .file_safety import safe_relative_name
+from .pickups import OWN_PLACES, PickupOverlay, Pickups
+from .player_items import merchant_pictures, player_items
+from .save_import import SAVE_IMPORT_MAX_BYTES, import_save_files
+from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
+from .save_scan import list_save_candidates, select_latest_save_files
+from .settings import AppSettings, project_root
+from .shop_list import ShopList, shop_list_content
+from .storage import ensure_storage
+from .updates import Updates
+from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, save_build
+from .equipment import SLOT_FLAGS
+from .game_rules import add_game_rules, read_game_rules
+from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
+from .item_card import ItemCard
+from .unity_catalogue import extract_unity_qdb_catalogue
+
+
+WEB_ROOT = Path(__file__).resolve().parent / "web"
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+class SelectedImportRequest(BaseModel):
+    characterPath: str | None = None
+    realmPath: str | None = None
+
+
+class BuildPart(BaseModel):
+    id: str = ""
+    name: str
+
+
+class BuildEffect(BaseModel):
+    key: str
+    label: str
+
+
+class BuildPiece(BaseModel):
+    slot: Literal[tuple(SLOT_FLAGS)]
+    catalogueId: str | None = None
+    name: str = ""
+    image: str | None = None
+    rarity: Literal["common", "magical", "plagued", "legendary"] = "magical"
+    effects: list[BuildEffect] = []
+    gems: list[BuildPart] = []
+    runes: list[BuildPart] = []
+
+
+class BuildRequest(BaseModel):
+    id: int | None = None
+    name: str = Field(min_length=1, max_length=80)
+    pieces: list[BuildPiece] = []
+
+
+class OverlayRequest(BaseModel):
+    option: Literal[("pickup-cards", "shop-list", "item-card", *(OPTION_PREFIX + name for name in REASONS))]
+    on: bool
+
+
+REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class FreshStaticFiles(StaticFiles):
+    # The page is made of small modules, so an old one from the browser cache would break it after an update.
+    def file_response(self, *args: Any, **kwargs: Any) -> Any:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(REVALIDATE)
+        return response
+
+
+CATALOGUE_FORMAT = 5  # raise this when the app reads more from the game, so every catalogue is built again
+STEAM_QUIET_SECONDS = 60
+
+
+def _is_unsafe_manual_upload_filename(filename: str) -> bool:
+    return (
+        not filename
+        or "/" in filename
+        or "\\" in filename
+        or Path(filename).is_absolute()
+        or ".." in Path(filename).parts
+    )
+
+
+def _content_disposition_filename(content_disposition: str) -> str:
+    message = Message()
+    message["content-disposition"] = content_disposition
+    params = dict(message.get_params(header="content-disposition")[1:])
+    return params.get("filename", "")
+
+
+def _has_edge() -> bool:
+    from .overlay import EDGE_PATHS  # needs Windows
+
+    return any(path.is_file() for path in EDGE_PATHS)
+
+
+def create_app(
+    settings: AppSettings | None = None,
+    *,
+    follow_game: bool = False,
+    overlay_address: str | None = None,
+    restart: Callable[[], None] | None = None,
+    show_window: Callable[[], None] | None = None,
+) -> FastAPI:
+    app_settings = settings or AppSettings.from_env()
+    paths = ensure_storage(app_settings)
+    connection = connect_database(paths.database)
+    initialize_database(connection)
+    database_lock = threading.RLock()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if follow_game:
+            updates.start()
+            app_update.check_in_background()
+        for part in overlay_parts:
+            part.start()
+        yield
+        updates.stop()
+        for part in overlay_parts:
+            part.stop()
+
+    app = FastAPI(title="Wickedly Overlay", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(LocalOnly)
+    app_update = AppUpdate(project_root(), restart)
+    app.state.settings = app_settings
+    app.state.storage = paths
+    app.state.database = connection
+    app.state.database_lock = database_lock
+    app.state.route_cache = {}
+
+    def _invalidate_route_cache() -> None:
+        app.state.route_cache = {}
+
+    def _cached_db_payload(cache_name: str, cache_key: tuple[object, ...], loader) -> dict[str, object]:
+        with database_lock:
+            bucket = app.state.route_cache.setdefault(cache_name, {})
+            cached = bucket.get(cache_key)
+            if isinstance(cached, dict):
+                return cached
+            payload = loader()
+            bucket[cache_key] = payload
+            return payload
+
+    def latest_save_build_or_error() -> Path:
+        if app_settings.save_root is None:
+            raise HTTPException(status_code=404, detail="Save root is not configured")
+        build = detect_save_build(app_settings.save_root, installed_build_number(app_settings.game_install))
+        if build is None:
+            raise HTTPException(status_code=404, detail="No numeric save build directory found")
+        return build
+
+    def selected_import_paths_or_error(request: SelectedImportRequest) -> list[Path]:
+        build = latest_save_build_or_error()
+        candidates = list_save_candidates(build)
+        allowed_paths = {str(candidate.path.resolve()): candidate.path for candidate in candidates}
+        selected: list[Path] = []
+        for raw_path in (request.characterPath, request.realmPath):
+            if not raw_path:
+                continue
+            resolved = str(Path(raw_path).expanduser().resolve())
+            if resolved not in allowed_paths:
+                raise HTTPException(status_code=400, detail=f"Selected save path is not in the active build: {raw_path}")
+            selected.append(allowed_paths[resolved])
+        if not selected:
+            raise HTTPException(status_code=400, detail="Select at least one save file to import")
+        return selected
+
+    @app.get("/api/health")
+    def health() -> dict[str, object]:
+        return {"ok": True, "app": "wickedly-overlay"}
+
+    @app.get("/api/status")
+    def status() -> dict[str, object]:
+        installed_build = installed_build_number(app_settings.game_install)
+        with database_lock:
+            catalogue_game_build = recorded_game_build(connection, "catalogue")
+            import_game_build = recorded_game_build(connection, "import")
+        warnings = []
+        if None not in (installed_build, catalogue_game_build) and installed_build != catalogue_game_build:
+            warnings.append(
+                f"The catalogue is from game build {catalogue_game_build}, but build {installed_build} is installed. "
+                "The app reads the game again by itself."
+            )
+        return {
+            "dataRoot": str(paths.data_root),
+            "gameInstall": str(app_settings.game_install),
+            "gameBuild": installed_build,
+            "catalogueBuild": catalogue_game_build,
+            "importBuild": import_game_build,
+            "warnings": warnings,
+            "overlay": overlay_state(),
+            "gameArt": (paths.assets / "ui" / "font-text.otf").is_file(),
+            "saveRoot": str(app_settings.save_root) if app_settings.save_root else None,
+            "directories": paths.as_api_dict(),
+        }
+
+    @app.get("/api/player-items")
+    def player_items_route() -> dict[str, object]:
+        payload = _cached_db_payload("player-items", (), lambda: player_items(connection))
+        merchants = {str(item["merchant"]) for item in payload["items"] if item["merchant"]}
+        return {**payload, "pictures": merchant_pictures(paths.assets / "ui", merchants)}
+
+    @app.get("/api/lookup")
+    def lookup_route() -> dict[str, object]:
+        return _cached_db_payload("lookup", (), lambda: lookup(connection))
+
+    def builds_payload() -> dict[str, object]:
+        cards = _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
+        with database_lock:
+            builds, classes = list_builds(connection), class_progress(connection)
+        active = next((build for build in builds if build["active"]), None)
+        return {
+            "builds": builds,
+            "classes": classes,
+            "advice": build_advice(active, cards, classes) if active else None,
+        }
+
+    @app.get("/api/builds")
+    def builds_route() -> dict[str, object]:
+        return builds_payload()
+
+    @app.post("/api/builds")
+    def save_build_route(request: BuildRequest) -> dict[str, object]:
+        pieces = [piece.model_dump() for piece in request.pieces]
+        try:
+            with database_lock:
+                save_build(connection, request.name.strip(), pieces, request.id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return builds_payload()
+
+    @app.post("/api/builds/{build_id}/activate")
+    def activate_build_route(build_id: int) -> dict[str, object]:
+        with database_lock:
+            activate_build(connection, build_id)
+        return builds_payload()
+
+    @app.delete("/api/builds/{build_id}")
+    def delete_build_route(build_id: int) -> dict[str, object]:
+        with database_lock:
+            delete_build(connection, build_id)
+        return builds_payload()
+
+    def read_game(writer) -> int:
+        bundle_dir = installed_bundle_dir(app_settings.game_install)
+        if "qdb" not in find_bundles(bundle_dir):
+            raise HTTPException(status_code=409, detail=f"The item files of the game were not found in {bundle_dir}.")
+        updates.progress = "Step 1 of 3: names and pictures"
+        result = extract_unity_qdb_catalogue(
+            bundle_dir,
+            assets_root=paths.assets,
+            source_identity="unity-qdb:game-install",
+            replace_pictures=_is_other_game_build(),
+        )
+        if not result.items:
+            raise HTTPException(
+                status_code=409,
+                detail=f"No game items were read, so the old list was kept. {'; '.join(result.gaps)}",
+            )
+
+        updates.progress = "Step 2 of 3: enchantment values"
+        items = result.items
+        rules = None
+        try:
+            if rules := read_game_rules(app_settings.game_install):
+                items = add_game_rules(items, rules, result.modifier_templates)
+        except Exception as error:  # a new game build can change the format; names and pictures still work
+            print(f"Enchantment values could not be read from quantumDatabase.bin ({error})")
+
+        updates.progress = "Step 3 of 3: item list"
+        clear_game_catalogue_snapshot(writer)
+        for item in items:
+            upsert_catalogue_item(writer, item)
+        rebuild_catalogue_enchantment_modifier_bridge(writer)
+        replace_merchant_sources(writer, result.activity_names, rules.trade_costs if rules else {}, rules.first_talks if rules else {})
+        replace_character_classes(writer, result.class_names, rules.character_classes if rules else {})
+        record_game_build(writer, "catalogue", installed_build_number(app_settings.game_install))
+        record_game_build(writer, "catalogue-format", CATALOGUE_FORMAT)
+        return len(items)
+
+    @contextmanager
+    def _write() -> Iterator[Any]:
+        """One update on its own connection, so the pages keep the old data until the new data is complete."""
+        with closing(connect_database(paths.database)) as writer, writer.all_or_nothing():
+            yield writer
+        with database_lock:
+            _invalidate_route_cache()
+
+    def _is_other_game_build() -> bool:
+        with database_lock:
+            catalogue_build = recorded_game_build(connection, "catalogue")
+        return catalogue_build not in (None, installed_build_number(app_settings.game_install))
+
+    def newest_saves() -> list[Path]:
+        if app_settings.save_root is None:
+            return []
+        build = detect_save_build(app_settings.save_root, installed_build_number(app_settings.game_install))
+        if build is None:
+            return []
+        selected = select_latest_save_files(build)
+        return [path for path in (selected.character, selected.realm) if path is not None]
+
+    def import_saves(writer, files: list[Path]) -> dict[str, object]:
+        return import_save_files(writer, paths.imports, files, game_install=app_settings.game_install)
+
+    def refresh_game() -> dict[str, object]:
+        with _write() as writer:
+            items = read_game(writer)
+            if files := updates.saves() or newest_saves():
+                import_saves(writer, files)
+        return {"items": items}
+
+    followed_copies: list[Path] = []
+
+    def read_followed_saves(files: list[Path]) -> None:
+        with _write() as writer:
+            had_items = writer.execute("select 1 from owned_items where parser_confidence > 0.9 limit 1").fetchone()
+            copies = import_saves(writer, files)["copied"]
+            if had_items and any(copy["decodedItems"] == 0 for copy in copies):
+                raise ValueError("the save has no readable items")
+        for old_copy in followed_copies:
+            old_copy.unlink(missing_ok=True)
+        followed_copies[:] = [Path(copy["copiedPath"]) for copy in copies]
+        for part in overlay_parts:
+            part.save_was_read()
+
+    pickups = Pickups()
+
+    def cards_and_advice() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"], builds_payload()["advice"]
+
+    def find_pickups() -> tuple[list[str], list[str]]:
+        found = pickups.find(*cards_and_advice(), enabled_reasons())
+        return found if is_overlay_option_on("pickup-cards") else ([], [])
+
+    def enabled_reasons() -> set[str]:
+        with database_lock:
+            return {name for name, (_label, starts_on) in REASONS.items() if is_option_on(connection, OPTION_PREFIX + name, starts_on)}
+
+    def is_overlay_option_on(name: str) -> bool:
+        with database_lock:
+            return is_option_on(connection, name)
+
+    is_overlay_possible = overlay_address is not None and sys.platform == "win32"
+    pickup_overlay = PickupOverlay(find_pickups=find_pickups, address=overlay_address or "", work_dir=paths.scratch / "overlay")
+    shop_list = ShopList(
+        read_content=lambda: shop_list_content(*cards_and_advice()),
+        is_on=is_overlay_option_on("shop-list"),
+        address=overlay_address or "",
+        work_dir=paths.scratch / "shop-list",
+    )
+    item_card = ItemCard(
+        read_cards=lambda: cards_and_advice()[0],
+        read_reasons=lambda: highlights_route(),
+        is_on=is_overlay_option_on("item-card"),
+        address=overlay_address or "",
+        work_dir=paths.scratch / "item-card",
+    )
+    overlay_parts = (pickup_overlay, shop_list, item_card) if is_overlay_possible else ()
+
+    def overlay_state() -> dict[str, object]:
+        enabled = enabled_reasons()
+        return {
+            "highlights": [{"option": OPTION_PREFIX + name, "label": label, "on": name in enabled} for name, (label, _starts_on) in REASONS.items()],
+            "possible": is_overlay_possible,
+            "edge": is_overlay_possible and _has_edge(),
+            "pickupCards": {"on": is_overlay_option_on("pickup-cards"), "error": pickup_overlay.error},
+            "shopList": {"on": shop_list.is_on, "error": shop_list.error},
+            "itemCard": {"on": item_card.is_on, "error": item_card.error},
+        }
+
+    def outdated_game() -> object | None:
+        installed_build = installed_build_number(app_settings.game_install)
+        with database_lock:
+            known = [recorded_game_build(connection, subject) for subject in ("catalogue", "catalogue-format")]
+        if installed_build is None or known == [installed_build, CATALOGUE_FORMAT]:
+            return None
+        changes = [path.stat().st_mtime for path in find_bundles(installed_bundle_dir(app_settings.game_install)).values()]
+        is_steam_done = bool(changes) and time.time() - max(changes) > STEAM_QUIET_SECONDS
+        return (installed_build, max(changes)) if is_steam_done else None
+
+    def run_import(files: list[Path]) -> dict[str, object]:
+        def work() -> dict[str, object]:
+            with _write() as writer:
+                return import_saves(writer, files)
+
+        return updates.run("save", work)
+
+    updates = Updates(
+        outdated_game=outdated_game,
+        newest_saves=newest_saves,
+        read_game=refresh_game,
+        read_saves=read_followed_saves,
+    )
+
+    @app.get("/api/updates")
+    def updates_route() -> dict[str, object]:
+        return updates.as_api_dict()
+
+    @app.get("/api/app")
+    def app_route() -> dict[str, object]:
+        return app_update.as_api_dict()
+
+    @app.post("/api/app/check")
+    def app_check_route() -> dict[str, object]:
+        app_update.check()
+        return app_update.as_api_dict()
+
+    @app.post("/api/app/show")
+    def app_show_route() -> dict[str, object]:
+        if show_window is None:
+            raise HTTPException(status_code=409, detail="The app runs without its own window.")
+        show_window()
+        return {"shown": True}
+
+    @app.post("/api/app/update")
+    def app_install_route() -> dict[str, object]:
+        try:
+            app_update.install()
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        return {"restarts": app_update.as_api_dict()["restarts"]}
+
+    @app.post("/api/updates/game")
+    def updates_game() -> dict[str, object]:
+        return updates.run("game", refresh_game)
+
+    @app.post("/api/overlay")
+    def set_overlay_route(request: OverlayRequest) -> dict[str, object]:
+        with database_lock:
+            set_option(connection, request.option, request.on)
+        if request.option == "shop-list":
+            shop_list.is_on = request.on
+            shop_list.save_was_read()
+        if request.option == "item-card":
+            item_card.is_on = request.on
+            item_card.save_was_read()
+        return overlay_state()
+
+    @app.get("/api/highlights")
+    def highlights_route() -> dict[str, object]:
+        cards, advice = cards_and_advice()
+        worn, enabled = [card for card in cards if card["place"] == "equipped"], enabled_reasons()
+        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in OWN_PLACES}
+
+    @app.post("/api/overlay/example")
+    def overlay_example_route() -> dict[str, object]:
+        if not is_overlay_possible:
+            raise HTTPException(status_code=409, detail="Cards over the game need Windows and the normal start of the app.")
+        pickup_overlay.show_example()
+        return overlay_state()
+
+    @app.get("/api/saves/candidates")
+    def save_candidates() -> dict[str, object]:
+        build = latest_save_build_or_error()
+        selected = select_latest_save_files(build)
+        return {
+            "buildDir": str(build),
+            "selected": {
+                "characterPath": str(selected.character) if selected.character else None,
+                "realmPath": str(selected.realm) if selected.realm else None,
+            },
+            "candidates": [candidate.as_api_dict() for candidate in list_save_candidates(build)],
+        }
+
+    @app.post("/api/imports/select")
+    def imports_select(request: SelectedImportRequest) -> dict[str, object]:
+        files = selected_import_paths_or_error(request)
+        payload = run_import(files)
+        updates.follow(files)
+        return payload
+
+    @app.post("/api/imports/auto")
+    def imports_auto() -> dict[str, object]:
+        latest_save_build_or_error()
+        files = newest_saves()
+        if not files:
+            raise HTTPException(status_code=400, detail="No current character or realm save files found")
+        payload = run_import(files)
+        updates.follow(None)
+        return payload
+
+    @app.post("/api/imports/manual")
+    async def imports_manual(files: list[UploadFile] = File(...)) -> dict[str, object]:
+        if not files:
+            raise HTTPException(status_code=400, detail="Upload at least one save file")
+        for upload in files:
+            filename = upload.filename or ""
+            raw_filename = _content_disposition_filename(upload.headers.get("content-disposition", ""))
+            if _is_unsafe_manual_upload_filename(filename) or _is_unsafe_manual_upload_filename(raw_filename):
+                raise HTTPException(status_code=400, detail=f"Manual save uploads must use a plain filename: {filename}")
+            if Path(filename).suffix.lower() != ".cerimal":
+                raise HTTPException(status_code=400, detail=f"Manual save uploads must use a .cerimal filename: {filename}")
+            if "accountsettings" in filename.lower():
+                raise HTTPException(status_code=400, detail="AccountSettings has no items. Choose a Character or Realm file.")
+
+        scratch_dir = paths.scratch / "manual-save-imports" / str(uuid.uuid4())
+        scratch_dir.mkdir(parents=True, exist_ok=True)
+        scratch_files: list[Path] = []
+        for index, upload in enumerate(files, start=1):
+            scratch_name = f"{index:03d}-{safe_relative_name(Path(upload.filename or 'uploaded-save.cerimal'))}"
+            scratch_path = scratch_dir / scratch_name
+            bytes_written = 0
+            with scratch_path.open("wb") as target:
+                while chunk := await upload.read(UPLOAD_CHUNK_SIZE):
+                    bytes_written += len(chunk)
+                    if bytes_written > SAVE_IMPORT_MAX_BYTES:
+                        target.close()
+                        scratch_path.unlink(missing_ok=True)
+                        raise HTTPException(status_code=413, detail="Manual save uploads must be 25 MB or smaller")
+                    target.write(chunk)
+            scratch_files.append(scratch_path)
+
+        payload = await run_in_threadpool(run_import, scratch_files)
+        updates.follow([])
+        return payload
+
+    def close_database() -> None:
+        with database_lock:
+            connection.close()
+
+    app.router.on_shutdown.append(close_database)
+
+    app.mount("/static", FreshStaticFiles(directory=WEB_ROOT), name="static")
+    app.mount("/assets", StaticFiles(directory=paths.assets), name="assets")
+
+    @app.get("/overlay")
+    def overlay_page() -> FileResponse:
+        return FileResponse(WEB_ROOT / "overlay.html", headers=REVALIDATE)
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(WEB_ROOT / "index.html", headers=REVALIDATE)
+
+    return app

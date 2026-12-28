@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.log
+
+# Your saves, the pictures and data of the game, and the data of the app never go into Git.
+data/
+*.cerimal
+*.cerimal.bak*
+*.bundle
+quantumDatabase.bin

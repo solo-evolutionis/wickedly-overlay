@@ -1,0 +1,24 @@
+[project]
+name = "wickedly-overlay"
+description = "Unofficial companion app for No Rest for the Wicked: rolls, shops, builds and cards over the game"
+version = "1.0.0"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+    "pillow>=9.0.0",
+    "UnityPy>=1.25.0",
+    "zstandard>=0.23.0",
+    "msgpack>=1.1",
+    "pywebview>=6.0; sys_platform == 'win32'",
+    "pystray>=0.19; sys_platform == 'win32'",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0.0", "httpx"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]

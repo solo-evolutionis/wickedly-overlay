@@ -1,0 +1,186 @@
+import { el, plural } from "./dom.js";
+import { isNew, store } from "./store.js";
+
+export const HAVE = new Set(["equipped", "bag", "stash", "quest"]);
+export const NOW = new Set(["shop", "trade", "sold"]);
+
+const RARITY = { common: "Common", magical: "Magical", plagued: "Plagued", legendary: "Legendary" };
+const STAT_ICONS = [
+  [/lifesteal/, "lifesteal"], [/drain health|health.*(per second|regen)/, "healthregen"], [/max health/, "maxhealth"],
+  [/heal/, "healing"], [/max stamina/, "maxstamina"], [/stamina (recovery|regen)/, "staminaregen"],
+  [/stamina cost/, "staminacost"], [/stamina/, "stamina"], [/max focus/, "maxfocus"], [/focus cost/, "focuscost"],
+  [/focus gain|focus on|focus per/, "focusgain"], [/focus/, "focus"], [/armou?r/, "armor"], [/weight|equip load/, "weight"],
+  [/experience/, "experience"], [/poise/, "poisedefense"], [/stagger damage/, "staggerdamage"],
+  [/stagger/, "staggerresistance"], [/critical/, "critical"], [/attack speed/, "attackspeed"],
+  [/fire resist/, "fireresistance"], [/fire|burn/, "firedamage"], [/(cold|ice|frost) resist/, "iceresistance"],
+  [/cold|ice |frost/, "icedamage"], [/lightning resist/, "lightningresistance"], [/lightning|electr/, "lightningdamage"],
+  [/plague resist/, "plagueresistance"], [/plague|infect/, "plaguedamage"], [/movement/, "movementspeed"],
+  [/bleed/, "bleed"], [/spell/, "spelldamage"], [/durability/, "durability"], [/parry/, "parrywindow"],
+  [/barrier/, "barrier"], [/power/, "power"], [/damage/, "damage"],
+];
+
+export const adviceFor = (card) => store.builds.advice?.cards[card.id] ?? null;
+
+export function kindLine(card) {
+  const rarity = card.rarity === "common" ? "" : RARITY[card.rarity] ?? "";
+  const type = rarity ? card.type.toLowerCase() : card.type;
+  return [[rarity, type].filter(Boolean).join(" "), card.gear && card.level ? `item level ${card.level}` : ""].filter(Boolean).join(", ");
+}
+
+export function placeLine(card) {
+  if (card.place === "shop") return `${card.merchant ?? "A merchant"} sells this now`;
+  if (card.place === "later") return `${card.merchant} sells this later. The shop is level ${card.shopLevel}, this is ${card.stockLevel ? `level ${card.stockLevel} stock` : "early stock"}`;
+  if (card.place === "trade") return `Trade with ${card.merchant}`;
+  const places = { equipped: "Equipped", bag: "In your bag", stash: "In a chest in your realm", quest: "With your realm items", sold: "You sold this. You can buy it back", reward: "Reward for a bounty or challenge" };
+  return places[card.place] ?? "";
+}
+
+export const priceText = (card) => card.price.map((cost) => `${cost.count} ${cost.name}`).join(", ");
+
+export function missingText(card) {
+  const missing = card.price.filter((cost) => cost.held < cost.count);
+  return missing.length ? `You have ${missing.map((cost) => `${cost.held} of ${cost.count} ${cost.name}`).join(", ")}` : "You can pay for this";
+}
+
+export function slot(card, size = "") {
+  return el(
+    "span",
+    { class: `slot rarity-${card.rarity ?? "common"} ${size}` },
+    card.image ? el("img", { src: `/${card.image}`, alt: "", loading: "lazy" }) : el("span", { class: "slot-letter" }, card.name[0]),
+    card.quantity > 1 ? el("span", { class: "quantity" }, String(card.quantity)) : null,
+  );
+}
+
+export function verdict(card) {
+  const advice = adviceFor(card);
+  if (advice) return [advice.word, card.place === "trade" ? priceText(card) : advice.detail];
+  if (card.place === "trade") return card.affordable ? ["You can pay", priceText(card)] : ["Not yet", priceText(card)];
+  if (card.place === "shop" && card.gear && store.builds.advice?.total) return ["Skip", "Not in your build"];
+  return [card.rollWord, card.owned && !HAVE.has(card.place) ? `You own ${card.owned}` : ""];
+}
+
+const newTag = (card) => isNew(card) && el("span", { class: "new-tag" }, "New");
+
+export function itemRow(card, onselect, title = null) {
+  const [word, detail] = verdict(card);
+  return el(
+    "button",
+    { type: "button", class: `item-row rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    slot(card),
+    el(
+      "span",
+      { class: "item-text" },
+      el("span", { class: "item-name" }, title ?? card.name, newTag(card)),
+      el("span", { class: "item-kind" }, title ? `${card.name}. ${placeLine(card)}` : kindLine(card)),
+      card.effects.map((effect) => el("span", { class: effect.bad ? "item-effect is-bad" : "item-effect" }, effect.text)),
+      card.place === "trade" && !card.affordable ? el("span", { class: "item-kind" }, missingText(card)) : null,
+    ),
+    word || detail ? el("span", { class: "verdict" }, word, detail && el("small", {}, detail)) : null,
+  );
+}
+
+export function itemTile(card, onselect) {
+  return el(
+    "button",
+    { type: "button", class: `item-tile rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    slot(card, "slot-tile"),
+    el("span", { class: "item-name" }, card.name, newTag(card)),
+    adviceFor(card) && el("strong", {}, adviceFor(card).word),
+  );
+}
+
+function gearFacts(card) {
+  return [
+    card.gems?.length && `Gems: ${card.gems.join(", ")}`,
+    card.gemSlots > (card.gems?.length ?? 0) && plural(card.gemSlots - (card.gems?.length ?? 0), "free gem slot"),
+    card.runes?.length && `Runes: ${card.runes.join(", ")}`,
+    card.potential > 0 && plural(card.potential, "potential point"),
+    card.rerolls > 0 && `Re-rolled ${plural(card.rerolls, "time")}`,
+    card.exalted && "Exalted. No ember can change it, except a Void Ember",
+  ].filter(Boolean);
+}
+
+function rollBar({ word, barRoll, barLimit }) {
+  if (!word) return null;
+  return el(
+    "span",
+    { class: `roll is-${word.toLowerCase().replace(" ", "-")}` },
+    el("span", { class: "roll-bar", style: `--roll: ${barRoll}%; --limit: ${barLimit}%`, "aria-hidden": "true" }),
+    word,
+  );
+}
+
+function rollLimits({ word, levelBest, gameBest, range }) {
+  if (!word || !levelBest) return range && `Can be ${range.replace("-", " to ")}`;
+  if (word === "Perfect") return "The best in the game";
+  return levelBest === gameBest ? `Best in the game: ${gameBest}` : `Best at this item level: ${levelBest}. In the game: ${gameBest}`;
+}
+
+export function effectLine(effect) {
+  const name = STAT_ICONS.find(([pattern]) => pattern.test(effect.key))?.[1];
+  const detail = [rollLimits(effect), effect.note].filter(Boolean).join(". ");
+  return el(
+    "li",
+    { class: effect.bad ? "effect is-bad" : "effect" },
+    el("span", { class: "effect-icon" }, name && store.status.gameArt ? el("img", { src: `/assets/ui/stat-${name}.png`, alt: "" }) : null),
+    el(
+      "span",
+      {},
+      effect.text,
+      rollBar(effect),
+      detail && el("small", {}, detail),
+    ),
+  );
+}
+
+export function itemPanel(card, extra = null) {
+  const advice = card.id && store.builds.advice ? adviceFor(card) : null;
+  const facts = gearFacts(card);
+  const owned = card.owned && ["shop", "trade", "later", "reward", "sold"].includes(card.place) ? `You already own ${card.owned}` : "";
+  return el(
+    "article",
+    { class: `item-panel rarity-${card.rarity ?? "common"}` },
+    card.image ? el("img", { class: "hero", src: `/${card.image}`, alt: "" }) : null,
+    el("h2", {}, card.name),
+    el("p", { class: "panel-kind" }, kindLine(card)),
+    placeLine(card) &&
+      el(
+        "div",
+        { class: "call" },
+        advice && el("strong", { class: "advice" }, `${advice.word}. ${advice.detail}`),
+        advice?.word === "Donor" && el("span", {}, "Moving the enchantment destroys this item."),
+        el("strong", {}, placeLine(card)),
+        card.place === "trade" && el("span", {}, `Costs ${priceText(card)}. ${missingText(card)}.`),
+        owned && el("span", {}, `${owned}.`),
+      ),
+    card.effects?.length ? el("ul", { class: "effects" }, card.effects.map(effectLine)) : null,
+    facts.length ? el("ul", { class: "facts" }, facts.map((fact) => el("li", {}, fact))) : null,
+    card.gear && !card.effects.length ? el("p", { class: "panel-note" }, "No enchantments.") : null,
+    extra,
+  );
+}
+
+export function panelHost() {
+  const host = el("aside", { class: "panel", "aria-label": "Selected item" });
+  let opener = null;
+  const close = () => {
+    host.classList.remove("is-open");
+    opener?.focus();
+  };
+  host.addEventListener("keydown", (event) => event.key === "Escape" && close());
+  const show = (content, source = null) => {
+    host.replaceChildren(el("button", { type: "button", class: "button panel-close", onclick: close }, "Close"), content);
+    host.scrollTop = 0;
+    for (const old of document.querySelectorAll("[data-card][aria-pressed]")) old.removeAttribute("aria-pressed");
+    if (!source) return;
+    opener = source;
+    source.setAttribute("aria-pressed", "true");
+    host.classList.add("is-open");
+    if (matchMedia("(max-width: 1099px)").matches) host.firstChild.focus();
+  };
+  const clear = () => host.replaceChildren(el("p", { class: "panel-hint" }, "Select an item to see it here."));
+  clear();
+  return { host, clear, close, show, showCard: (card, source = null) => show(itemPanel(card), source) };
+}
+
+export const countText = (cards) => plural(cards.length, "item");

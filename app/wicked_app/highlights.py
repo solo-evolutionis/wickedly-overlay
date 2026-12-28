@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+from .rolls import HIGH, LEVEL_BEST, PERFECT, count_words, top_word
+
+
+OPTION_PREFIX = "highlight-"
+# In the order of importance. The first reason is the title of the card. The second part says if it starts on.
+REASONS = {
+    "build": ("Needed for your build", True),
+    "donor": ("Donor for your build", True),
+    "perfect": ("Perfect roll", True),
+    "level-best": ("Level best", True),
+    "better": ("Better than what you wear", True),
+    "legendary": ("Legendary", True),
+    "high": ("High roll", True),
+    "enchanted": ("Any gear with an enchantment", False),
+}
+
+
+def highlight_reasons(
+    card: dict[str, Any], worn: Iterable[dict[str, Any]], advice: dict[str, Any] | None, enabled: set[str]
+) -> list[dict[str, str]]:
+    """Why this card deserves attention. The overlay shows a card only for these reasons, and prints them."""
+    found = {}
+    perfect = level_best = rolls = 0
+    if wanted := (advice["cards"] if advice else {}).get(card["id"]):
+        found["donor" if wanted["word"] == "Donor" else "build"] = (wanted["word"], wanted["detail"])
+    if card["slot"] and card["effects"]:
+        at_level = f"item level {card['level']}" if card["level"] else "its item level"
+        perfect, rolls = count_words(card, PERFECT)
+        level_best, _ = count_words(card, PERFECT, LEVEL_BEST)
+        if perfect:
+            found["perfect"] = (top_word(card, PERFECT), "The best that exists in the game")
+        if level_best:
+            found["level-best"] = (top_word(card, LEVEL_BEST), f"The best that {at_level} allows")
+        if replaced := next((item for item in worn if is_better(card, item)), None):
+            found["better"] = (f"Better than your {replaced['name']}", _comparison(replaced))
+        if count_words(card, PERFECT, LEVEL_BEST, HIGH)[0]:
+            found["high"] = ("High roll", f"Close to the best that {at_level} allows")
+        if card["rarity"] == "legendary":
+            found["legendary"] = ("Legendary", "")
+        found["enchanted"] = ("New gear", "It has an enchantment")
+    names = [name for name in REASONS if name in found and name in enabled]
+    if "perfect" in names and "level-best" in names and perfect == level_best:
+        names.remove("level-best")
+    if "high" in names and {"perfect", "level-best"} & set(names):
+        names.remove("high")
+    if len(names) > 1 and "enchanted" in names:
+        names.remove("enchanted")
+    on_every_roll = {name for name, count in (("perfect", perfect), ("level-best", level_best)) if count and count == rolls}
+    return [
+        {"name": name, "word": found[name][0], "detail": found[name][1], "onEveryRoll": name in on_every_roll} for name in names
+    ]
+
+
+def is_better(card: dict[str, Any], worn: dict[str, Any]) -> bool:
+    """Every enchantment of the worn item, none lower, and one higher or extra. Anything unclear is not better."""
+    is_same_kind = card["slot"] == worn["slot"] and (card["slot"] != "weapon" or card["type"] == worn["type"])
+    if card["key"] == worn["key"] or not is_same_kind or worn["exalted"]:
+        return False
+    new, old = _by_key(card), _by_key(worn)
+    if new is None or old is None or not old.keys() <= new.keys():
+        return False
+    extra = [new[key] for key in new.keys() - old.keys()]
+    if any(effect["bad"] for effect in extra):
+        return False
+    changes = [_change(new[key], effect) for key, effect in old.items()]
+    if any(change is None or change < 0 for change in changes):
+        return False
+    return bool(extra) or any(changes)
+
+
+def _by_key(card: dict[str, Any]) -> dict[str, dict[str, Any]] | None:
+    if not all(effect["readable"] for effect in card["effects"]):
+        return None
+    effects = {effect["key"]: effect for effect in card["effects"]}
+    return effects if len(effects) == len(card["effects"]) else None
+
+
+def _change(new: dict[str, Any], old: dict[str, Any]) -> float | None:
+    if new["fixed"] and old["fixed"]:
+        return 0 if new["text"] == old["text"] else None
+    if new["range"] != old["range"] or new["score"] is None or old["score"] is None:
+        return None
+    return new["score"] - old["score"]
+
+
+def _comparison(worn: dict[str, Any]) -> str:
+    effects = ", ".join(effect["text"] for effect in worn["effects"]) or "no enchantments"
+    return f"You wear: {effects}. Only the enchantments are compared, not armour or damage."

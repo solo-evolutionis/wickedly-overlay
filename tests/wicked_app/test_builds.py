@@ -1,0 +1,203 @@
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.wicked_app.api import create_app
+from app.wicked_app.builds import build_advice
+from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress
+from app.wicked_app.equipment import SLOT_FLAGS
+from app.wicked_app.settings import AppSettings
+
+
+EVERY_SLOT = sum(SLOT_FLAGS.values())
+
+
+def _effect(key, score=50, fits=EVERY_SLOT, group=0):
+    return {"key": key, "label": key.title(), "score": score, "fits": fits, "group": group}
+
+
+def _card(card_id, slot="helmet", place="bag", effects=(), **fields):
+    return {
+        "id": card_id,
+        "catalogueId": f"item:{card_id}",
+        "name": card_id,
+        "slot": slot,
+        "place": place,
+        "rarity": "magical",
+        "level": 1,
+        "quantity": 1,
+        "effects": list(effects),
+        "exalted": False,
+        "gemSlots": 0,
+        "gems": [],
+        "runes": [],
+        **fields,
+    }
+
+
+def _piece(slot="helmet", effects=(), **fields):
+    wanted = [{"key": key, "label": key.title()} for key in effects]
+    return {"slot": slot, "catalogueId": None, "name": "", "rarity": "magical", "effects": wanted, "gems": [], "runes": [], **fields}
+
+
+def _advice(pieces, cards, classes=()):
+    return build_advice({"pieces": pieces}, cards, list(classes))
+
+
+def _statuses(advice, piece=0):
+    return {effect["key"]: effect["status"] for effect in advice["pieces"][piece]["effects"]}
+
+
+def test_a_donor_of_another_item_type_is_used_when_the_enchantment_fits():
+    base = _card("cap", place="equipped", effects=[_effect("armor")])
+    donor = _card("mace", slot="weapon", effects=[_effect("health")])
+
+    advice = _advice([_piece(effects=["armor", "health"])], [base, donor])
+
+    assert _statuses(advice) == {"armor": "done", "health": "have"}
+    assert advice["cards"]["cap"]["word"] == "Keep"
+    assert advice["cards"]["mace"]["word"] == "Donor"
+    assert advice["embers"] == {"need": 1, "held": 0}
+    assert (advice["done"], advice["total"]) == (2, 3)
+
+
+@pytest.mark.parametrize(
+    "donor",
+    [
+        _card("donor", slot="gloves", effects=[_effect("health", fits=SLOT_FLAGS["gloves"])]),
+        _card("donor", slot="gloves", rarity="plagued", effects=[_effect("health")]),
+        _card("donor", slot="ring", effects=[_effect("health")]),
+        _card("donor", slot="gloves", place="equipped", effects=[_effect("health")]),
+        _card("donor", slot="gloves", effects=[_effect("health", group=8)]),
+    ],
+    ids=["does not fit", "other rarity", "ring", "worn", "same group"],
+)
+def test_a_donor_that_breaks_a_rule_is_not_used(donor):
+    base = _card("cap", place="equipped", effects=[_effect("healing", group=8)])
+
+    advice = _advice([_piece(effects=["health"])], [base, donor])
+
+    assert _statuses(advice) == {"health": "missing"}
+    assert "donor" not in advice["cards"]
+
+
+def test_an_exalted_item_takes_no_enchantments():
+    base = _card("cap", exalted=True)
+
+    advice = _advice([_piece(effects=["health"])], [base, _card("donor", slot="gloves", effects=[_effect("health")])])
+
+    assert "locked" in advice["pieces"][0]["effects"][0]["note"]
+
+
+def test_one_donor_gives_one_enchantment():
+    donor = _card("both", slot="gloves", effects=[_effect("health"), _effect("focus")])
+    only_health = _card("one", slot="gloves", effects=[_effect("health", score=1)])
+
+    advice = _advice([_piece(effects=["health", "focus"])], [_card("cap"), donor, only_health])
+
+    donors = {effect["key"]: effect["cardId"] for effect in advice["pieces"][0]["effects"]}
+    assert donors == {"health": "one", "focus": "both"}
+    assert advice["embers"]["need"] == 2
+
+
+def test_the_right_rarity_for_sale_beats_an_owned_copy_of_the_wrong_rarity():
+    piece = _piece(catalogueId="item:cap", effects=["health"])
+    owned = _card("cap", rarity="common", place="equipped")
+    for_sale = _card("sold cap", catalogueId="item:cap", place="shop")
+    later = _card("late cap", catalogueId="item:cap", place="later")
+
+    assert _advice([piece], [owned, later])["pieces"][0]["base"]["cardId"] == "cap"
+    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"word": "Buy", "detail": "For your build: helmet"}}
+
+
+def test_two_pieces_never_share_one_item():
+    ring = _card("band", slot="ring")
+
+    advice = _advice([_piece("ring"), _piece("ring", catalogueId="item:band")], [ring])
+
+    assert [piece["base"]["status"] for piece in advice["pieces"]] == ["missing", "done"]
+
+
+def test_shop_verdicts_say_buy_trade_or_wait():
+    pieces = [_piece("ring", ["health"]), _piece("bow", catalogueId="item:bow"), _piece("shield", catalogueId="item:shield")]
+    cards = [
+        _card("plain ring", slot="ring", place="equipped"),
+        _card("good ring", slot="ring", place="shop", effects=[_effect("health")]),
+        _card("useless ring", slot="ring", place="shop"),
+        _card("bow", slot="bow", place="trade", affordable=True),
+        _card("shield", slot="shield", place="later"),
+    ]
+
+    verdicts = _advice(pieces, cards)["cards"]
+
+    assert {card_id: verdict["word"] for card_id, verdict in verdicts.items()} == {
+        "plain ring": "Keep",
+        "good ring": "Buy",
+        "bow": "Trade",
+        "shield": "Wait",
+    }
+
+
+def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
+    ruby = {"id": "item:ruby", "name": "Ruby"}
+    piece = _piece("weapon", gems=[ruby, ruby], runes=[{"id": "", "name": "Dash"}, {"id": "", "name": "Bolt"}])
+    storm = {
+        "name": "Stormbringer",
+        "points": 50,
+        "traits": [],
+        "runes": [{"name": "Dash", "cost": 100, "unlocked": False}, {"name": "Bolt", "cost": 100, "unlocked": True}],
+    }
+
+    needs = _advice([piece], [_card("sword", slot="weapon", gemSlots=1), _card("ruby", slot=None)], [storm])["pieces"][0]
+
+    assert [gem["status"] for gem in needs["gems"]] == ["have", "missing"]
+    assert [rune["status"] for rune in needs["runes"]] == ["missing", "have"]
+    assert needs["runes"][0]["note"] == "Stormbringer class, 100 points. You have 50"
+    assert "1 gem slots" in needs["base"]["note"]
+
+
+def test_builds_are_saved_and_one_is_active(tmp_path: Path):
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+    first = client.post("/api/builds", json={"name": "Storm", "pieces": [{"slot": "helmet"}]}).json()
+    second = client.post("/api/builds", json={"name": "Tank"}).json()
+
+    assert first["advice"]["total"] == 1
+    assert [(build["name"], build["active"]) for build in second["builds"]] == [("Storm", False), ("Tank", True)]
+
+    storm_id, tank_id = (build["id"] for build in second["builds"])
+    renamed = client.post("/api/builds", json={"id": storm_id, "name": "Storm two"}).json()
+    assert [build["name"] for build in renamed["builds"]] == ["Storm two", "Tank"]
+    remaining = client.delete(f"/api/builds/{tank_id}").json()
+    assert [(build["name"], build["active"]) for build in remaining["builds"]] == [("Storm two", True)]
+    assert client.post("/api/builds", json={"id": 99, "name": "Lost"}).status_code == 404
+    assert client.post("/api/builds", json={"name": "Bad", "pieces": [{"slot": "hat"}]}).status_code == 422
+
+
+def test_class_progress_joins_the_game_and_the_save(tmp_path: Path):
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+    connection = connect_database(tmp_path / "data" / "wicked.sqlite3")
+    replace_character_classes(connection, {7: "frostMageClass", 1: "frostmageReworkTraitGlacialEcho"}, {7: {"number": 8, "traits": [[1, 150]], "runes": [[2, 100]]}})
+    replace_class_progress(connection, [{"number": 8, "points": 245, "earned": 895, "unlocked": ["1"]}])
+    connection.commit()
+
+    [frost] = client.get("/api/builds").json()["classes"]
+
+    assert (frost["name"], frost["points"], frost["earned"]) == ("Frost Mage", 245, 895)
+    assert frost["traits"][0]["name"] == "Glacial Echo"
+    assert [entry["unlocked"] for entry in (*frost["traits"], *frost["runes"])] == [True, False]
+
+
+def test_class_rows_come_from_the_character_save(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.wicked_app import cerimal
+
+    classes = {"Classes": [{"Class": 9, "CurrentPoints": 42, "TotalPoints": 100, "UnlockedTraits": [{"Id": 5}], "UnlockedRunes": []}]}
+    monkeypatch.setattr(cerimal, "_document_content_payload", lambda *_: b"")
+    monkeypatch.setattr(cerimal, "_parse_schema", lambda *_: None)
+    monkeypatch.setattr(cerimal, "_parse_root_field", lambda *_: classes)
+    character = SimpleNamespace(root_type="Quantum.CharacterContents", schema=b"")
+
+    assert cerimal.class_progress_from_cerimal_document(character) == [{"number": 9, "points": 42, "earned": 100, "unlocked": ["5"]}]
+    assert cerimal.class_progress_from_cerimal_document(SimpleNamespace(root_type="Quantum.RealmContents")) == []
