@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import os
 import struct
+from pathlib import Path
 
 import pytest
 import zstandard as zstd
 from fastapi.testclient import TestClient
 
+from app.wicked_app import api as api_module
 from app.wicked_app import save_import as save_import_module
 from app.wicked_app.api import create_app
 from app.wicked_app.database import (
@@ -27,6 +29,7 @@ from app.wicked_app.save_import import (
     parse_decoded_cerimal_inventory_candidates,
 )
 from app.wicked_app.settings import AppSettings
+from app.wicked_app.updates import Updates
 from tests.wicked_app.test_cerimal import _doc, _inventory_schema, _realm_inventory_schema
 
 SWORD, CLAY = 1379645004017653480, 145050438693965008
@@ -634,8 +637,7 @@ def test_manual_import_rejects_non_cerimal_upload_before_scratch_write(tmp_path)
 
     assert response.status_code == 400
     assert ".cerimal" in response.json()["detail"]
-    scratch_root = tmp_path / "data" / "scratch" / "manual-save-imports"
-    assert not scratch_root.exists() or list(scratch_root.rglob("*")) == []
+    assert not list((tmp_path / "data" / "scratch").iterdir())
 
 
 def test_manual_import_rejects_account_settings_and_keeps_nothing(tmp_path):
@@ -672,8 +674,7 @@ def test_manual_import_rejects_path_like_upload_names_before_scratch_write(tmp_p
 
         assert response.status_code == 400
         assert "filename" in response.json()["detail"]
-        scratch_root = settings.data_root / "scratch" / "manual-save-imports"
-        assert not scratch_root.exists() or list(scratch_root.rglob("*")) == []
+        assert not list((settings.data_root / "scratch").iterdir())
 
 
 def test_manual_import_rejects_oversized_upload_before_processing(tmp_path):
@@ -689,8 +690,7 @@ def test_manual_import_rejects_oversized_upload_before_processing(tmp_path):
     assert response.status_code == 413
     assert "25 MB" in response.json()["detail"]
     assert _names(client.app.state.database) == []
-    scratch_root = tmp_path / "data" / "scratch" / "manual-save-imports"
-    assert not scratch_root.exists() or not any(path.is_file() for path in scratch_root.rglob("*"))
+    assert not list((tmp_path / "data" / "scratch").iterdir())
 
 
 def test_manual_import_keeps_same_filename_uploads_distinct(tmp_path):
@@ -746,6 +746,78 @@ def test_saves_are_listed_chosen_and_read(tmp_path):
     assert auto_import.status_code == 200
     assert auto_import.json()["ownedCandidates"] == 2
     assert _names(client.app.state.database) == ["Clay", "Iron Sword"]
+
+
+def test_only_the_newest_copy_of_a_save_is_kept(tmp_path):
+    build = tmp_path / "DataStore" / "100"
+    copies = tmp_path / "data" / "imports" / "save"
+    build.mkdir(parents=True)
+    copies.mkdir(parents=True)
+    (build / "LOCAL_Character_A.cerimal").write_bytes(_save(SWORD))
+    (build / "LOCAL_Realm_A.cerimal").write_bytes(_save(CLAY))
+    older = {"LOCAL_Character_A.cerimal", "LOCAL_Character_A-0123456789ab.cerimal", "LOCAL_Realm_A-0123456789ab-2.cerimal"}
+    foreign = {"notes.txt", "LOCAL_Character_A - Copy.cerimal", "LOCAL_Character_B.cerimal", "LOCAL_Character_A-backup.cerimal"}
+    for name in older | foreign:
+        (copies / name).write_bytes(b"older")
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data", save_root=tmp_path / "DataStore")))
+    _add_sword_and_clay(client.app.state.database)
+
+    for _ in range(2):
+        assert client.post("/api/imports/auto").status_code == 200
+
+    used = {Path(item["source_file_copy"]) for item in search_owned_items(client.app.state.database, "")}
+    assert len(used) == 2
+    assert set(copies.iterdir()) == used | {copies / name for name in foreign}
+    assert {path.read_bytes() for path in used} == {_save(SWORD), _save(CLAY)}
+    assert {path.name for path in build.iterdir()} == {"LOCAL_Character_A.cerimal", "LOCAL_Realm_A.cerimal"}
+
+    (build / "LOCAL_Realm_A.cerimal").write_bytes(b"no save")
+
+    assert client.post("/api/imports/auto").status_code == 422
+    assert set(copies.iterdir()) == used | {copies / name for name in foreign}
+
+
+def test_a_followed_save_without_items_keeps_the_items_and_their_copy(tmp_path, monkeypatch):
+    followers = []
+    monkeypatch.setattr(api_module, "Updates", lambda **parts: followers.append(parts) or Updates(**parts))
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+    _add_sword_and_clay(client.app.state.database)
+    save = tmp_path / "LOCAL_Character_A.cerimal"
+    read_saves = followers[0]["read_saves"]
+    save.write_bytes(_save(SWORD))
+    read_saves([save])
+    read_saves([save])
+
+    save.write_bytes(_save())
+    with pytest.raises(ValueError, match="no readable items"):
+        read_saves([save])
+
+    [copy] = (tmp_path / "data").rglob("*.cerimal")
+    assert copy.read_bytes() == _save(SWORD)
+    assert [item["source_file_copy"] for item in search_owned_items(client.app.state.database, "")] == [str(copy)]
+
+
+def test_an_uploaded_save_leaves_one_copy(tmp_path):
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+    _add_sword_and_clay(client.app.state.database)
+
+    for _ in range(2):
+        upload = [("files", ("LOCAL_Character_A.cerimal", _save(SWORD), "application/octet-stream"))]
+        assert client.post("/api/imports/manual", files=upload).status_code == 200
+
+    [copy] = (tmp_path / "data").rglob("*.cerimal")
+    assert [item["source_file_copy"] for item in search_owned_items(client.app.state.database, "")] == [str(copy)]
+
+
+def test_uploads_that_version_1_kept_are_removed(tmp_path):
+    uploads = tmp_path / "data" / "scratch" / "manual-save-imports"
+    for name in ("first/001-LOCAL_Character_A.cerimal", "second/001-LOCAL_Character_A.cerimal", "second/notes.txt"):
+        (uploads / name).parent.mkdir(parents=True, exist_ok=True)
+        (uploads / name).write_bytes(b"x")
+
+    create_app(AppSettings(data_root=tmp_path / "data"))
+
+    assert [path.name for path in uploads.rglob("*")] == ["second", "notes.txt"]
 
 
 def test_the_player_is_told_that_a_save_cannot_be_read(tmp_path):

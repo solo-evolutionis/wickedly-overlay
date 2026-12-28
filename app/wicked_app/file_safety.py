@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +43,16 @@ def collision_safe_path(target_dir: Path, original_path: Path) -> Path:
         candidate = target_dir / f"{stem}-{digest}-{counter}{suffix}"
         counter += 1
     return candidate
+
+
+def remove_older_copies(copied_path: Path, original_path: Path) -> None:
+    """Delete the other copies with a name that collision_safe_path gives to this file."""
+    name = Path(safe_relative_name(original_path))
+    name_of_a_copy = re.compile(rf"{re.escape(name.stem)}(-[0-9a-f]{{12}}(-\d+)?)?{re.escape(name.suffix)}")
+    for path in copied_path.parent.iterdir():
+        if path != copied_path and name_of_a_copy.fullmatch(path.name):
+            with suppress(OSError):  # a copy that is in use goes after the next save
+                path.unlink()
 
 
 def validate_source_kind(source_kind: str) -> None:

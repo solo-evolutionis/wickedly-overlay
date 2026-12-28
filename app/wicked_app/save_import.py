@@ -25,7 +25,7 @@ from .game_rules import value_at_level
 from .merchants import Merchants
 from .modifier_metadata import infer_polarity
 from .owned_display import _format_numeric
-from .file_safety import copy_source_file
+from .file_safety import copy_source_file, remove_older_copies
 from .item_history import record_item_history
 from .game_build import find_save_dictionary, save_build_number
 
@@ -376,29 +376,33 @@ def import_save_files(
             "Item names and values can be wrong until both use the same build."
         )
 
-    for source in files:
-        source_identity = source.expanduser().resolve(strict=True)
-        copied = copy_source_file(source_identity, imports_root, source_kind="save", max_bytes=SAVE_IMPORT_MAX_BYTES)
-        copied_payload.append(
-            {
-                "originalPath": str(copied.original_path),
-                "copiedPath": str(copied.copied_path),
-                "sizeBytes": copied.size_bytes,
-                "sourceKind": copied.source_kind,
-            }
-        )
+    try:
+        for source in files:
+            source_identity = source.expanduser().resolve(strict=True)
+            copied = copy_source_file(source_identity, imports_root, source_kind="save", max_bytes=SAVE_IMPORT_MAX_BYTES)
+            copied_payload.append(
+                {
+                    "originalPath": str(copied.original_path),
+                    "copiedPath": str(copied.copied_path),
+                    "sizeBytes": copied.size_bytes,
+                    "sourceKind": copied.source_kind,
+                }
+            )
 
-        decoded_candidates = parse_decoded_cerimal_inventory_candidates(
-            copied.copied_path,
-            import_run_id=import_run_id,
-            catalogue_asset_guid_items=catalogue_asset_guid_items,
-            catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
-            source_identity=source_identity,
-            cerimal_dictionary=cerimal_dictionary,
-            merchants=merchants,
-        )
-        owned_candidates.extend(decoded_candidates)
-        copied_payload[-1]["decodedItems"] = len(decoded_candidates)
+            decoded_candidates = parse_decoded_cerimal_inventory_candidates(
+                copied.copied_path,
+                import_run_id=import_run_id,
+                catalogue_asset_guid_items=catalogue_asset_guid_items,
+                catalogue_asset_guid_enchantments=catalogue_asset_guid_enchantments,
+                source_identity=source_identity,
+                cerimal_dictionary=cerimal_dictionary,
+                merchants=merchants,
+            )
+            owned_candidates.extend(decoded_candidates)
+            copied_payload[-1]["decodedItems"] = len(decoded_candidates)
+    except Exception:
+        remove_new_copies(copied_payload)
+        raise
 
     record_game_build(connection, "import", save_build)
     connection.execute("delete from owned_items")
@@ -421,6 +425,16 @@ def import_save_files(
         },
         "warnings": warnings,
     }
+
+
+def remove_new_copies(copied_payload: list[dict[str, object]]) -> None:
+    for copied in copied_payload:
+        Path(copied["copiedPath"]).unlink(missing_ok=True)
+
+
+def keep_only_new_copies(copied_payload: list[dict[str, object]]) -> None:
+    for copied in copied_payload:
+        remove_older_copies(Path(copied["copiedPath"]), Path(copied["originalPath"]))
 
 
 def _class_progress(source_copy: Path, cerimal_dictionary: bytes | None) -> list[dict[str, Any]]:

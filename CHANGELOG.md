@@ -6,6 +6,7 @@
 - My items shows only what your save really lists. Items that you do not have, such as gems from the log of past events, are gone and no longer count in "You own".
 - A save that the app cannot read gives a clear message instead of guesses.
 - Every enchantment shows the text that the game links to it. Some of them, such as "Deal Damage on Block", had the text of another one.
+- The app keeps one copy of each save that it reads. Before, old copies stayed in the data folder.
 - The app starts about two seconds faster, and its database is half the size.
 
 ## 1.0.0

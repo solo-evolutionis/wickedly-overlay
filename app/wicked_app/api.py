@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import sys
 import time
-import uuid
 from contextlib import asynccontextmanager, closing, contextmanager
 from email.message import Message
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Callable, Iterator, Literal
 import threading
 
@@ -33,12 +33,18 @@ from .lookup import lookup
 from .file_safety import safe_relative_name
 from .pickups import OWN_PLACES, PickupOverlay, Pickups
 from .player_items import merchant_pictures, player_items
-from .save_import import SAVE_IMPORT_MAX_BYTES, UnreadableSave, import_save_files
+from .save_import import (
+    SAVE_IMPORT_MAX_BYTES,
+    UnreadableSave,
+    import_save_files,
+    keep_only_new_copies,
+    remove_new_copies,
+)
 from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
 from .shop_list import ShopList, shop_list_content
-from .storage import ensure_storage
+from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
 from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, save_build
 from .equipment import SLOT_FLAGS
@@ -137,6 +143,7 @@ def create_app(
 ) -> FastAPI:
     app_settings = settings or AppSettings.from_env()
     paths = ensure_storage(app_settings)
+    remove_files_of_version_1(paths)
     connection = connect_database(paths.database)
     initialize_database(connection)
     database_lock = threading.RLock()
@@ -337,27 +344,25 @@ def create_app(
         return import_save_files(writer, paths.imports, files, game_install=app_settings.game_install)
 
     def refresh_game() -> dict[str, object]:
-        warnings = []
+        copies, warnings = [], []
         with _write() as writer:
             items = read_game(writer)
             if files := updates.saves() or newest_saves():
                 try:
-                    import_saves(writer, files)
+                    copies = import_saves(writer, files)["copied"]
                 except UnreadableSave as error:
                     warnings.append(str(error))
+        keep_only_new_copies(copies)
         return {"items": items, "warnings": warnings}
-
-    followed_copies: list[Path] = []
 
     def read_followed_saves(files: list[Path]) -> None:
         with _write() as writer:
             had_items = writer.execute("select 1 from owned_items where parser_confidence > 0.9 limit 1").fetchone()
             copies = import_saves(writer, files)["copied"]
             if had_items and any(copy["decodedItems"] == 0 for copy in copies):
+                remove_new_copies(copies)
                 raise ValueError("the save has no readable items")
-        for old_copy in followed_copies:
-            old_copy.unlink(missing_ok=True)
-        followed_copies[:] = [Path(copy["copiedPath"]) for copy in copies]
+        keep_only_new_copies(copies)
         for part in overlay_parts:
             part.save_was_read()
 
@@ -419,7 +424,9 @@ def create_app(
     def run_import(files: list[Path]) -> dict[str, object]:
         def work() -> dict[str, object]:
             with _write() as writer:
-                return import_saves(writer, files)
+                payload = import_saves(writer, files)
+            keep_only_new_copies(payload["copied"])
+            return payload
 
         try:
             return updates.run("save", work)
@@ -534,24 +541,21 @@ def create_app(
             if "accountsettings" in filename.lower():
                 raise HTTPException(status_code=400, detail="AccountSettings has no items. Choose a Character or Realm file.")
 
-        scratch_dir = paths.scratch / "manual-save-imports" / str(uuid.uuid4())
-        scratch_dir.mkdir(parents=True, exist_ok=True)
-        scratch_files: list[Path] = []
-        for index, upload in enumerate(files, start=1):
-            scratch_name = f"{index:03d}-{safe_relative_name(Path(upload.filename or 'uploaded-save.cerimal'))}"
-            scratch_path = scratch_dir / scratch_name
-            bytes_written = 0
-            with scratch_path.open("wb") as target:
-                while chunk := await upload.read(UPLOAD_CHUNK_SIZE):
-                    bytes_written += len(chunk)
-                    if bytes_written > SAVE_IMPORT_MAX_BYTES:
-                        target.close()
-                        scratch_path.unlink(missing_ok=True)
-                        raise HTTPException(status_code=413, detail="Manual save uploads must be 25 MB or smaller")
-                    target.write(chunk)
-            scratch_files.append(scratch_path)
+        with TemporaryDirectory(prefix="upload-", dir=paths.scratch) as scratch_dir:
+            scratch_files: list[Path] = []
+            for index, upload in enumerate(files, start=1):
+                scratch_name = f"{index:03d}-{safe_relative_name(Path(upload.filename or 'uploaded-save.cerimal'))}"
+                scratch_path = Path(scratch_dir) / scratch_name
+                bytes_written = 0
+                with scratch_path.open("wb") as target:
+                    while chunk := await upload.read(UPLOAD_CHUNK_SIZE):
+                        bytes_written += len(chunk)
+                        if bytes_written > SAVE_IMPORT_MAX_BYTES:
+                            raise HTTPException(status_code=413, detail="Manual save uploads must be 25 MB or smaller")
+                        target.write(chunk)
+                scratch_files.append(scratch_path)
 
-        payload = await run_in_threadpool(run_import, scratch_files)
+            payload = await run_in_threadpool(run_import, scratch_files)
         updates.follow([])
         return payload
 

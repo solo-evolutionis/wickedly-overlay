@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,3 +35,13 @@ def ensure_storage(settings: AppSettings) -> StoragePaths:
     for path in (paths.data_root, paths.imports, paths.assets, paths.scratch):
         path.mkdir(parents=True, exist_ok=True)
     return paths
+
+
+def remove_files_of_version_1(paths: StoragePaths) -> None:
+    """Version 1.0 kept every uploaded save here, next to its copy in imports."""
+    uploads = paths.scratch / "manual-save-imports"
+    for path in uploads.glob("*/[0-9][0-9][0-9]-*.cerimal"):
+        path.unlink(missing_ok=True)
+    for folder in [*uploads.glob("*/"), uploads]:
+        with suppress(OSError):  # a folder with other files stays
+            folder.rmdir()
