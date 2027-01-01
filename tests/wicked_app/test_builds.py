@@ -211,3 +211,12 @@ def test_any_rarity_takes_the_copy_that_the_player_has():
 
     assert advice["pieces"][0]["base"] == {"status": "done", "cardId": "hood", "note": ""}
     assert "shop hood" not in advice["cards"]
+
+
+def test_a_piece_that_asks_for_nothing_is_no_progress():
+    worn = _card("hat", place="equipped")
+
+    advice = _advice([_piece(rarity="any"), _piece("gloves", ["health"])], [worn])
+
+    assert (advice["done"], advice["total"], advice["anyItem"]) == (0, 2, ["helmet"])
+    assert advice["cards"] == {}

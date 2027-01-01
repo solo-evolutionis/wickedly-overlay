@@ -86,8 +86,9 @@ function showNeeds(work, panel, build, advice, { edit, remove }) {
       el("button", { type: "button", class: "link", onclick: () => remove(build) }, "Delete build"),
     ),
     ...advice.pieces.map((piece) => pieceNeeds(piece, panel)),
+    advice.anyItem.length ? el("p", { class: "group group-note" }, `The build names no ${new Intl.ListFormat("en-GB", { type: "disjunction" }).format(new Set(advice.anyItem))}, so any will do.`) : "",
     build.traits.length ? traitNeeds(build.traits) : "",
-    ...(advice.pieces.length ? [] : [emptyState("This build is empty", "Add the items of your build.", el("button", { type: "button", class: "button", onclick: () => edit(build) }, "Add items"))]),
+    ...(build.pieces.length ? [] : [emptyState("This build is empty", "Add the items of your build.", el("button", { type: "button", class: "button", onclick: () => edit(build) }, "Add items"))]),
   );
   const first = advice.pieces.map((piece) => cardOf(piece.base.cardId)).find(Boolean);
   if (first) panel.showCard(first);

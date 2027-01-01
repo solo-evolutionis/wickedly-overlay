@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- **Builds** counts only what the build asks for. "Any helmet" was ready as soon as you wore one.
 - **Builds**, **New build** can read a No Muffins for the Wicked planner link. Paste it, check the items, enchantments, gems, runes and traits, and save. A link to their builds is next to it, and opens in your browser.
 - A build can have traits. The build page shows which ones you have unlocked, and what the others cost.
 - An item of a build can be of any rarity.

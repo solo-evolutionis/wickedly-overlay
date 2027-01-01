@@ -110,7 +110,7 @@ def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
 
 def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: list[dict[str, Any]]) -> dict[str, Any]:
     """Match one build with the player's items: what each piece still needs, and what to do with each card."""
-    pieces = build["pieces"]
+    pieces = [piece for piece in build["pieces"] if _asks_for_something(piece)]
     bases = _choose_bases(pieces, cards)
     base_ids = {base["id"] for base in bases if base}
     donors = _choose_donors(pieces, bases, cards)
@@ -151,11 +151,17 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
     transfers = sum(effect["transfer"] for piece in shown for effect in piece["effects"])
     return {
         "pieces": shown,
+        "anyItem": [SLOT_NAMES[piece["slot"]].lower() for piece in build["pieces"] if piece not in pieces],
         "done": sum(piece["done"] for piece in shown),
         "total": sum(piece["total"] for piece in shown),
         "embers": {"need": transfers, "held": sum(card["quantity"] for card in cards if card["name"] == EMBER and _tier(card) == HAVE)},
         "cards": verdicts,
     }
+
+
+def _asks_for_something(piece: dict[str, Any]) -> bool:
+    """Any helmet of any rarity is no wish, so it is not progress either."""
+    return bool(piece.get("catalogueId") or piece["rarity"] != "any" or piece["effects"] or piece["gems"] or piece["runes"])
 
 
 class _Supplies:
