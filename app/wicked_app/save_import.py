@@ -17,6 +17,7 @@ from .cerimal import (
     class_progress_from_cerimal_document,
     inventory_snapshots_from_cerimal_document,
     parse_cerimal_documents,
+    realm_contents,
     realm_progress_from_cerimal_document,
 )
 from .game_rules import value_at_level
@@ -126,11 +127,12 @@ def parse_decoded_cerimal_inventory_candidates(
     inventory_items: list[dict[str, Any]] = []
     try:
         for document in parse_cerimal_documents(source_copy.read_bytes()):
-            activity_statuses, world_events = realm_progress_from_cerimal_document(document, cerimal_dictionary)
+            realm = realm_contents(document, cerimal_dictionary)
+            activity_statuses, world_events = realm_progress_from_cerimal_document(document, cerimal_dictionary, realm)
             closed_shops = merchants.closed_shops(world_events)
             snapshots = [
                 {**snapshot, "source": merchants.describe(snapshot, activity_statuses)}
-                for snapshot in inventory_snapshots_from_cerimal_document(document, cerimal_dictionary)
+                for snapshot in inventory_snapshots_from_cerimal_document(document, cerimal_dictionary, realm)
             ]
             inventory_items.extend(
                 snapshot for snapshot in snapshots if snapshot["source"].get("merchant") not in closed_shops

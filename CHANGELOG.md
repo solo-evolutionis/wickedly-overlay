@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- The app reads a new save about three times as fast.
 - **Next stop** says first when no shop or reward has anything for your build.
 - **Builds** shows enchantments without a donor together, with the reason once.
 - Enchantment names show an X for each number, such as "Gain Taint for X seconds". Before, they said "Gain Taint for seconds".

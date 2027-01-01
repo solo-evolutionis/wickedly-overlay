@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 
@@ -67,22 +68,30 @@ class Merchants:
 
     def _sold_stock_level(self, merchant: str, shop_level: int) -> int | None:
         # Willem has four shop levels and three stock lists, so his last list stays in use.
-        levels = [
-            _stock_level(found)
-            for name in self.activity_names.values()
-            if (found := RESTOCK_NAME.fullmatch(name)) and found["merchant"] == merchant
-        ]
-        return max((level for level in levels if level <= shop_level), default=None)
+        return max((level for level in self._stock_levels.get(merchant, []) if level <= shop_level), default=None)
 
     def _shop_level(self, merchant: str, activity_statuses: dict[int, int]) -> int | None:
-        levels = {
-            int(found["level"]): activity_statuses.get(guid)
-            for guid, name in self.activity_names.items()
-            if (found := SHOP_LEVEL_NAME.fullmatch(name)) and found["merchant"] == merchant
-        }
-        if not levels:
+        levels = self._shop_levels.get(merchant)
+        if levels is None:
             return None
-        return max((level for level, status in levels.items() if status == SHOP_LEVEL_REACHED), default=0)
+        return max((level for level, guid in levels.items() if activity_statuses.get(guid) == SHOP_LEVEL_REACHED), default=0)
+
+    # There are thousands of activity names and hundreds of shop items, so the names are searched once.
+    @cached_property
+    def _stock_levels(self) -> dict[str, list[int]]:
+        levels: dict[str, list[int]] = {}
+        for name in self.activity_names.values():
+            if found := RESTOCK_NAME.fullmatch(name):
+                levels.setdefault(found["merchant"], []).append(_stock_level(found))
+        return levels
+
+    @cached_property
+    def _shop_levels(self) -> dict[str, dict[int, int]]:
+        levels: dict[str, dict[int, int]] = {}
+        for guid, name in self.activity_names.items():
+            if found := SHOP_LEVEL_NAME.fullmatch(name):
+                levels.setdefault(found["merchant"], {})[int(found["level"])] = guid
+        return levels
 
 
 def _stock_level(found: re.Match[str]) -> int:
