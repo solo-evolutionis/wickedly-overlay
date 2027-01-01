@@ -30,7 +30,7 @@ def highlight_reasons(
     if wanted := (advice["cards"] if advice else {}).get(card["id"]):
         found["donor" if wanted["word"] == "Donor" else "build"] = (wanted["word"], wanted["detail"])
     if lower := min((item for item in worn if _is_higher_level(card, item)), key=lambda item: item["level"], default=None):
-        found["higher-level"] = (f"Level {card['level']}, yours is {lower['level']}", f"You wear {lower['name']}")
+        found["higher-level"] = ("Higher item level", f"Level {card['level']}. You wear {lower['name']}, level {lower['level']}")
     if card["slot"] and card["effects"]:
         at_level = f"item level {card['level']}" if card["level"] else "its item level"
         perfect, rolls = count_words(card, PERFECT)

@@ -69,7 +69,7 @@ export function verdict(card) {
   const advice = adviceFor(card);
   if (advice) return [advice.word, card.place === "trade" ? priceText(card) : advice.detail];
   const [first, ...others] = NOW.has(card.place) ? reasonsFor(card) : [];
-  if (first) return [first.word, card.place === "trade" ? priceText(card) : others.map((reason) => reason.word).join(", ")];
+  if (first) return [first.word, card.place === "trade" ? priceText(card) : others.map((reason) => reason.word).join(", ") || (first.name === "higher-level" && first.detail)];
   if (card.place === "trade") return card.affordable ? ["You can pay", priceText(card)] : ["Not yet", priceText(card)];
   if (card.place === "shop" && card.gear && store.builds.advice?.total) return ["Skip", "Not in your build"];
   return [card.rollWord, card.owned && !HAVE.has(card.place) ? `You own ${card.owned}` : ""];
