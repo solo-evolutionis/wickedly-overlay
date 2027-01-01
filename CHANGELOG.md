@@ -4,9 +4,21 @@
 
 ### New
 
-- **Next steps**: **F8**, **Builds** and **Next stop** start with at most three things to do for your build, such as a trade, a shop level or class points. What you can do now comes first. Each step says what to do, where, and for which item.
 - **Weapons that earn your traits**: **Builds** says for each class of your build which weapon to use, how many points you have and how many you need. It takes the weapon that you can have first, not the one with the most damage. The step to earn points names that weapon too. The app reads the game once more by itself for this.
 - **Where Finley is**: once you have saved Finley, the app reads the place from your last save. It is at every trade with Finley: in the next steps, in **Builds** and in **Next stop**.
+
+### Better
+
+- **Builds** has one block per item, with its picture, also when you do not have the item yet. **Gems**, **Enchantments** and **Runes** each have their own list, and a gem says what it does.
+- **Builds** counts the gem slots of your item. It shows the gems that fit, and says for which gems there is no slot. When another gem is in the slot, it says how to take it out and if that destroys the item.
+- **F8** shows the same: the gems with their pictures, the slots of each item and which gem has to come out. What you have comes first. At the bottom is the weapon for your next trait.
+- The enchantments and runes of a legendary are no tasks any more, because you cannot change them.
+
+## 1.2.0 (2027-01-01)
+
+### New
+
+- **Next steps**: **F8**, **Builds** and **Next stop** start with at most three things to do for your build, such as a trade, a shop level or class points. What you can do now comes first. Each step says what to do, where, and for which item.
 - A missing item, gem or rune of your build says where it comes from: a trade, a chest, a shop level, a class, a weapon or random loot. If the app does not know it, it says so. The app reads the game once more by itself for this.
 - The best item to wear until you have the right one is next to the steps.
 - **Marks**: while you trade, a mark on an item says what to do with it, in the stock and in your bag next to it. A tick is for an item to wear, a plus for a gem or rune of your build, a flame for a donor and a gem for an item with a gem to take out. In the stock, a golden line is for an item that is worth a look. An item that the app is not sure about gets no mark. The app reads the game once more by itself for this.
@@ -22,10 +34,6 @@
 
 ### Better
 
-- **Builds** has one block per item, with its picture, also when you do not have the item yet. **Gems**, **Enchantments** and **Runes** each have their own list, and a gem says what it does.
-- **Builds** counts the gem slots of your item. It shows the gems that fit, and says for which gems there is no slot. When another gem is in the slot, it says how to take it out and if that destroys the item.
-- **F8** shows the same: the gems with their pictures, the slots of each item and which gem has to come out. What you have comes first. At the bottom is the weapon for your next trait.
-- The enchantments and runes of a legendary are no tasks any more, because you cannot change them.
 - Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
 - In a shop and in the inventory, **F7** and **F8** open at the right, so they do not cover your bag. In a chest there is no room for them, so they stay closed. In a shop, all lists make room while you compare an item. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
 - A pickup is one line per item with its name and answer, for 5 seconds. Before, it was a full card.
