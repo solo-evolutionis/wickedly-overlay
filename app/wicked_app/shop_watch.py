@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 from .item_card import ScreenReader
-from .shop_on_screen import COLUMNS, GRID, ROWS, TABS, ShopGrid, is_shop_on_screen, part_of_shop
+from .shop_on_screen import COLUMNS, GRID, ROWS, TABS, ShopGrid, is_shop_on_screen, item_area, part_of_shop
 
 
 LOOK_SECONDS = 1.0
@@ -19,6 +19,8 @@ LOOKS_PER_GRID = 4  # the items change less often than the shop closes
 SECONDS_AFTER_ERROR = 10.0
 TABS_READ_SIZE = (840, 90)
 SAME_PLACE = 12  # the world moves a little behind the items
+FRAME_COLOUR = "#e9c46a"
+FRAME_WIDTH = 4
 LIST_PLACE = (1516, 205)  # right of the item details, in pixels of a picture of 2000 x 1125
 
 
@@ -46,6 +48,7 @@ class ShopWatch:
         self._seen: tuple[str, Image.Image] | None = None
         self._pictures: dict[str, Image.Image] = {}
         self._list_window: Any = None
+        self._frame_window: Any = None
         self.is_on = is_on
         self.error = ""
 
@@ -82,7 +85,7 @@ class ShopWatch:
         self.hide()
 
     def look(self, overlay: Any) -> bool:
-        """True while a shop is on the screen. Then the list of this shop is on the screen."""
+        """True while a shop is on the screen. Then the list and the frames of this shop are on the screen."""
         game = overlay.window_rect(overlay.find_game())
         if (tabs := part_of_shop(game, TABS)) is None:
             return False
@@ -96,7 +99,7 @@ class ShopWatch:
 
     def hide(self) -> None:
         self._looks, self._seen = 0, None
-        self._hide_list()
+        self._hide_windows()
 
     def _look_at_items(self, overlay: Any, game: tuple[int, int, int, int]) -> None:
         picture = overlay.take_picture(part_of_shop(game, GRID))
@@ -104,12 +107,25 @@ class ShopWatch:
         content = json.dumps([game, cards, reasons], sort_keys=True)
         if self._seen and self._seen[0] == content and _is_same_grid(self._seen[1], picture):
             return
-        merchant = ShopGrid(picture, self._assets).merchant(cards)
+        grid = ShopGrid(picture, self._assets)
+        merchant = grid.merchant(cards)
         self._seen = (content, picture)
         if merchant is None:
-            self._hide_list()
+            self._hide_windows()
             return
-        self._show_list(overlay, game, merchant, [card for card in cards if card["merchant"] == merchant and reasons.get(card["key"])], reasons)
+        sold = [card for card in cards if card["merchant"] == merchant]
+        items = grid.items(sold)
+        self._show_frames(overlay, game, picture.size, [place for place, same in items.items() if any(reasons.get(card["key"]) for card in same)])
+        self._show_list(overlay, game, merchant, [card for card in sold if reasons.get(card["key"])], reasons)
+
+    def _show_frames(self, overlay: Any, game: tuple[int, int, int, int], size: tuple[int, int], places: list[int]) -> None:
+        if not places:
+            if self._frame_window:
+                self._frame_window.hide()
+            return
+        self._frame_window = self._frame_window or overlay.OverlayWindow()
+        left, top, _right, _bottom = part_of_shop(game, GRID)
+        self._frame_window.show(draw_frames(size, places), left, top)
 
     def _show_list(
         self, overlay: Any, game: tuple[int, int, int, int], merchant: str, offers: list[dict[str, Any]], reasons: dict[str, list[dict[str, Any]]]
@@ -125,10 +141,21 @@ class ShopWatch:
         left, top, _right, _bottom = part_of_shop(game, (*LIST_PLACE, *LIST_PLACE))
         self._list_window.show(picture, left, top)
 
-    def _hide_list(self) -> None:
-        if self._list_window:
-            self._list_window.close()
-            self._list_window = None
+    def _hide_windows(self) -> None:
+        for window in (self._list_window, self._frame_window):
+            if window:
+                window.close()
+        self._list_window = self._frame_window = None
+
+
+def draw_frames(size: tuple[int, int], places: list[int]) -> Image.Image:
+    """A gold frame around each of these places in the grid."""
+    scale = size[0] / (GRID[2] - GRID[0])
+    frames = Image.new("RGBA", size)
+    draw = ImageDraw.Draw(frames)
+    for place in places:
+        draw.rectangle([round(edge * scale) for edge in item_area(place)], outline=FRAME_COLOUR, width=round(FRAME_WIDTH * scale))
+    return frames
 
 
 def _is_same_grid(old: Image.Image, new: Image.Image) -> bool:

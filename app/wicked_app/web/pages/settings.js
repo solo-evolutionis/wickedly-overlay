@@ -177,10 +177,10 @@ export function renderSettings(main) {
           "section",
           { class: "group" },
           el("h2", {}, "Highlights in the shop"),
-          el("p", {}, status.overlay.shopHighlights.on ? "On. When you trade with a merchant in the game, a list next to the shop shows what is worth a look, and why." : "Off."),
+          el("p", {}, status.overlay.shopHighlights.on ? "On. When you trade with a merchant in the game, a list next to the shop shows what is worth a look, and why. The items get a gold frame." : "Off."),
           status.overlay.shopHighlights.error && el("p", { class: "group-error" }, status.overlay.shopHighlights.error),
           overlaySwitch("shop-highlights", status.overlay.shopHighlights.on, "Highlights in the shop"),
-          el("p", { class: "group-note" }, "While you play, the app looks once a second if you are in a shop. It reads a small part of the game window and does not save the pictures. It needs a 16:9 screen. An item that you just bought can stay in the list until the next save."),
+          el("p", { class: "group-note" }, "While you play, the app looks once a second if you are in a shop. It reads a small part of the game window and does not save the pictures. It needs a 16:9 screen. Items that look the same both get a frame, so check the enchantment. An item that you just bought can stay in the list until the next save."),
         ),
       el(
         "section",

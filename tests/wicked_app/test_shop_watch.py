@@ -4,7 +4,8 @@ import pytest
 from PIL import Image
 
 from app.wicked_app import shop_watch
-from app.wicked_app.shop_watch import LOOKS_PER_GRID, ShopWatch
+from app.wicked_app.shop_on_screen import GRID, item_area
+from app.wicked_app.shop_watch import LOOKS_PER_GRID, ShopWatch, draw_frames
 
 
 TABS = [("Vendor", 0, 0), ("Stock", 0, 0), ("Buyback", 0, 0)]
@@ -20,6 +21,9 @@ class FakeWindow:
     def show(self, picture, left, top):
         self._shown[self] = (picture.size, left, top)
 
+    def hide(self):
+        self._shown.pop(self, None)
+
     def close(self):
         self._shown.pop(self, None)
 
@@ -27,11 +31,11 @@ class FakeWindow:
 @pytest.fixture
 def game(monkeypatch, tmp_path):
     """A game of 2000 x 1125 with a shop of Anna. The test changes what is on the screen."""
-    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], reasons=REASONS)
+    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], reasons=REASONS, items={})
 
     def grid(picture, assets):
         state.grids += 1
-        return SimpleNamespace(merchant=lambda cards: state.merchant)
+        return SimpleNamespace(merchant=lambda cards: state.merchant, items=lambda cards: state.items)
 
     def draw_card(address, work_dir, scale):
         state.drawn.append(address)
@@ -114,3 +118,27 @@ def test_the_list_goes_away_with_the_shop(game):
     game.look()
     assert len(game.shown) == 1
     assert len(game.drawn) == 1
+
+
+def test_only_items_with_a_reason_get_a_frame(game, monkeypatch):
+    framed = []
+    monkeypatch.setattr(shop_watch, "draw_frames", lambda size, places: framed.append(places) or Image.new("RGBA", size))
+    game.items = {0: [CAP], 1: [HAT], 2: [CAP, HAT]}
+    game.look()
+    assert framed == [[1, 2]]
+    assert len(game.shown) == 2
+
+    game.items, game.colour = {0: [CAP]}, "#808080"
+    _look_again_at_items(game)
+    assert len(game.shown) == 1  # only the list
+
+    game.watch.hide()
+    assert game.shown == {}
+
+
+def test_a_frame_is_around_the_item_and_leaves_it_visible():
+    frames = draw_frames(((GRID[2] - GRID[0]) * 2, (GRID[3] - GRID[1]) * 2), [6])
+    left, top, right, bottom = (round(edge * 2) for edge in item_area(6))
+
+    assert frames.getchannel("A").getbbox() == (left, top, right + 1, bottom + 1)
+    assert frames.getpixel(((left + right) // 2, (top + bottom) // 2))[3] == 0
