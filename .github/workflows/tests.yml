@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   changes:
+    if: ${{ !startsWith(github.event.head_commit.message, 'chore: release ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -48,12 +49,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency: release
+    environment: release
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_KEY }} # main is protected, and only this key may push to it
       - name: Make the next version
         env:
           GH_TOKEN: ${{ github.token }}

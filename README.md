@@ -10,7 +10,7 @@ This repository contains no game files. The app reads names, values and pictures
 
 ## Install
 
-You need the game from Steam, Windows 10 or 11, and access to this repository on GitHub.
+You need the game from Steam and Windows 10 or 11.
 
 1. Download `install.ps1` from this repository.
 2. Open PowerShell in the folder of that file and run:
@@ -19,7 +19,7 @@ You need the game from Steam, Windows 10 or 11, and access to this repository on
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The script installs Git and [uv](https://docs.astral.sh/uv/) when they are missing, adds WebView2 when Windows does not have it, downloads the app to `%LOCALAPPDATA%\WickedlyOverlay`, and puts `Wickedly Overlay` on your desktop. GitHub can ask you to sign in once.
+The script installs Git and [uv](https://docs.astral.sh/uv/) when they are missing, adds WebView2 when Windows does not have it, downloads the app to `%LOCALAPPDATA%\WickedlyOverlay`, and puts `Wickedly Overlay` on your desktop.
 
 ## Use
 
