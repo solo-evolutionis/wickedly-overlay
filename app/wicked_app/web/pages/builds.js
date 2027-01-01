@@ -1,11 +1,11 @@
-import { cardOf, itemRow, panelHost } from "../card.js";
+import { cardOf, itemRow, nextSteps, panelHost } from "../card.js";
 import { el, emptyState, markCurrent, plural, sideButton } from "../dom.js";
 import { post, request, store } from "../store.js";
 import { refreshHeader, tell } from "../main.js";
 import { showDonorFinder } from "./donor-finder.js";
 import { showEditor } from "./build-editor.js";
 
-const STATUS = { done: "On this item", have: "You have it", get: "Get it now", later: "Later", missing: "Not found" };
+const STATUS = { done: "On this item", have: "You have it", get: "Get it now", later: "Later", missing: "Missing", comes: "Comes with this item" };
 
 export function renderBuilds(main, wanted) {
   const panel = panelHost();
@@ -75,9 +75,10 @@ export function renderBuilds(main, wanted) {
 
 function showNeeds(work, panel, build, advice, { edit, remove }) {
   const { need, held } = advice.embers;
-  const emberText = need ? `Moving enchantments destroys ${plural(need, "donor item")} and uses ${plural(need, "Essence Ember")}. You have ${held}.` : "";
+  const emberText = need ? `Moving enchantments destroys ${plural(need, "donor item")} and uses ${plural(need, "Essence Ember")}. You have ${held}. Players report bugs with this, so try it on a cheap item first.` : "";
   work.replaceChildren(
     el("h1", {}, `${build.name}: ${advice.done} of ${advice.total} ready`),
+    ...nextSteps(advice, panel.showCard),
     emberText && el("p", { class: "lead" }, emberText),
     el(
       "div",
@@ -110,6 +111,7 @@ function pieceNeeds(piece, panel) {
     return card ? itemRow(card, panel.showCard, title) : null;
   };
   const needs = [...piece.effects, ...piece.gems, ...piece.runes];
+  const wear = piece.wear.map(({ cardId }) => row(cardId)).filter(Boolean);
   const better = piece.better.map((id) => row(id)).filter(Boolean);
   return el(
     "section",
@@ -123,7 +125,7 @@ function pieceNeeds(piece, panel) {
           { class: "needs" },
           needRows(needs).map((alike) => {
             const [need] = alike;
-            const card = need.status !== "done" && need.cardId ? cardOf(need.cardId) : null;
+            const card = need.cardId ? cardOf(need.cardId) : null;
             return el(
               "li",
               { class: `need is-${need.status}` },
@@ -137,6 +139,7 @@ function pieceNeeds(piece, panel) {
           }),
         )
       : null,
+    wear.length ? el("div", { class: "better" }, el("h3", {}, "Wear this until then"), el("div", { class: "rows" }, wear)) : null,
     better.length ? el("div", { class: "better" }, el("h3", {}, "Better copy for sale"), el("div", { class: "rows" }, better)) : null,
   );
 }

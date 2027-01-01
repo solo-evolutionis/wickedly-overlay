@@ -11,10 +11,12 @@ from .database import (
     merchant_sources,
     replace_class_progress,
     recorded_game_build,
+    set_known_value,
     upsert_owned_item,
 )
 from .cerimal import (
     class_progress_from_cerimal_document,
+    hero_level_from_cerimal_document,
     inventory_snapshots_from_cerimal_document,
     parse_cerimal_documents,
     realm_contents,
@@ -30,6 +32,7 @@ from .game_build import find_save_dictionary, save_build_number
 
 
 SAVE_IMPORT_MAX_BYTES = 25_000_000
+HERO_LEVEL = "hero-level"
 QUALITY_DIVISOR = 281_470_681_808_896
 QUALITY_FIXED_ONE = 65_536
 RARITY_STATES = {
@@ -90,7 +93,7 @@ def inventory_snapshot_owned_candidates(
             raw_fields["activityKind"] = activity_kind
         if (seed := _int_or_none(snapshot.get("seed"))) is not None:
             raw_fields["seed"] = seed
-        for field, key in (("potential", "potential"), ("gemSlots", "gemSlots"), ("reRollCount", "reRollCount"), ("gemGuids", "gems"), ("runeGuids", "runes")):
+        for field, key in (("creationLevel", "creationLevel"), ("potential", "potential"), ("gemSlots", "gemSlots"), ("reRollCount", "reRollCount"), ("gemGuids", "gems"), ("runeGuids", "runes")):
             if value := snapshot.get(field):
                 raw_fields[key] = value
         candidates.append(
@@ -353,8 +356,11 @@ def import_save_files(
 
     connection.execute("delete from owned_items")
     for copied in copied_payload:
-        if progress := _class_progress(Path(copied["copiedPath"]), cerimal_dictionary):
+        progress, hero_level = _character_progress(Path(copied["copiedPath"]), cerimal_dictionary)
+        if progress:
             replace_class_progress(connection, progress)
+        if hero_level:
+            set_known_value(connection, HERO_LEVEL, hero_level)
     for candidate in owned_candidates:
         upsert_owned_item(connection, candidate, commit=False)
 
@@ -374,9 +380,11 @@ def keep_only_new_copies(copied_payload: list[dict[str, object]]) -> None:
         remove_older_copies(Path(copied["copiedPath"]), Path(copied["originalPath"]))
 
 
-def _class_progress(source_copy: Path, cerimal_dictionary: bytes | None) -> list[dict[str, Any]]:
+def _character_progress(source_copy: Path, cerimal_dictionary: bytes | None) -> tuple[list[dict[str, Any]], int | None]:
     try:
         documents = parse_cerimal_documents(source_copy.read_bytes())
-        return [entry for document in documents for entry in class_progress_from_cerimal_document(document, cerimal_dictionary)]
+        classes = [entry for document in documents for entry in class_progress_from_cerimal_document(document, cerimal_dictionary)]
+        levels = [hero_level_from_cerimal_document(document, cerimal_dictionary) for document in documents]
+        return classes, next(filter(None, levels), None)
     except ValueError:
-        return []
+        return [], None

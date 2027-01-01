@@ -115,6 +115,21 @@ def initialize_database(connection: sqlite3.Connection) -> None:
             talks text not null
         );
 
+        create table if not exists item_sources (
+            item text not null,
+            kind text not null,
+            place text not null,
+            level integer,
+            last_level integer,
+            rarities integer not null,
+            price text
+        );
+
+        create table if not exists known_values (
+            name text primary key,
+            value text not null
+        );
+
         create table if not exists character_classes (
             number integer primary key,
             name text not null,
@@ -487,6 +502,33 @@ def replace_character_classes(
         ],
     )
     connection.commit()
+
+
+def replace_item_sources(connection: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
+    connection.execute("delete from item_sources")
+    connection.executemany(
+        "insert into item_sources (item, kind, place, level, last_level, rarities, price) "
+        "values (:item, :kind, :place, :level, :last_level, :rarities, :price)",
+        [{**row, "price": json.dumps(row["price"])} for row in rows],
+    )
+    connection.commit()
+
+
+def item_sources(connection: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
+    found: dict[str, list[dict[str, Any]]] = {}
+    for row in connection.execute("select * from item_sources"):
+        found.setdefault(row["item"], []).append({**dict(row), "price": json.loads(row["price"])})
+    return found
+
+
+def set_known_value(connection: sqlite3.Connection, name: str, value: Any) -> None:
+    connection.execute("insert or replace into known_values (name, value) values (?, ?)", (name, json.dumps(value)))
+    connection.commit()
+
+
+def known_value(connection: sqlite3.Connection, name: str) -> Any:
+    row = connection.execute("select value from known_values where name = ?", (name,)).fetchone()
+    return json.loads(row["value"]) if row else None
 
 
 def replace_class_progress(connection: sqlite3.Connection, progress: list[dict[str, Any]]) -> None:

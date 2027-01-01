@@ -1,5 +1,5 @@
 import { emptyState, el } from "./dom.js";
-import { isInUse, keepPlace } from "./keep-place.js";
+import { isInUse, keepPlace, readPlace, restorePlace } from "./keep-place.js";
 import { loadStore, post, request, store } from "./store.js";
 import { renderNextStop } from "./pages/next-stop.js";
 import { renderMyItems } from "./pages/my-items.js";
@@ -10,6 +10,7 @@ import { startPage } from "./pages/start.js";
 
 const PAGES = { next: renderNextStop, items: renderMyItems, builds: renderBuilds, database: renderDatabase, settings: renderSettings };
 const NEEDS_SAVE = new Set(["next", "items"]);
+const KEEPS_PLACE = new Set(["next", "items", "database"]);
 const main = document.getElementById("main");
 const notice = document.getElementById("notice");
 const LOOK_EVERY = 3_000;
@@ -60,6 +61,8 @@ export async function runTask(button, busyText, task) {
 let loadError = "";
 let shownVersion = null;
 let isRedrawWaiting = false;
+let shownPage = "";
+const places = new Map();
 
 export const importLatest = async () => {
   if (!store.status.catalogueBuild) throw new Error("The app is still reading the game. Try again in a minute.");
@@ -91,7 +94,7 @@ async function look() {
   if (error !== before.error) tell(error, Boolean(error));
   if (isRedrawWaiting && !isInUse()) {
     isRedrawWaiting = false;
-    keepPlace(renderPage);
+    await keepPlace(renderPage);
   }
   showSaveAge();
 }
@@ -123,6 +126,7 @@ function renderPage() {
     if (link.hash === `#${page}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  shownPage = page;
   main.className = `page-${page}`;
   main.scrollTop = 0;
   if (loadError) {
@@ -133,13 +137,23 @@ function renderPage() {
     main.replaceChildren(startPage(store));
     return;
   }
-  PAGES[page](main, rest.join("/"));
+  return PAGES[page](main, rest.join("/"));
+}
+
+async function changePage() {
+  const left = shownPage;
+  if (KEEPS_PLACE.has(left)) places.set(left, readPlace());
+  const isPlaceInLink = location.hash.includes("/");
+  const drawing = renderPage();
+  const place = shownPage === left || isPlaceInLink ? null : places.get(shownPage);
+  await drawing;
+  if (place) restorePlace(place);
 }
 
 addEventListener("hashchange", () => {
   tell("");
   isRedrawWaiting = false;
-  renderPage();
+  changePage();
 });
 main.replaceChildren(el("p", { class: "loading" }, "Loading your items"));
 try {

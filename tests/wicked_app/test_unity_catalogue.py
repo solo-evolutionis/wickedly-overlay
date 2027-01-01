@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from app.wicked_app.unity_catalogue import (
+    _picture_name,
     clean_localized_template,
     normalize_unity_enchantment_record,
     normalize_unity_item_record,
     normalize_unity_modifier_record,
+    place_in_canvas,
+    read_trait_names,
 )
 
 
@@ -148,6 +153,17 @@ def test_normalize_unity_item_record_maps_missing_local_item_classes_to_existing
         assert item["category_slug"] == expected_category
 
 
+def test_a_class_trait_has_the_name_that_the_game_shows():
+    messages = {
+        1: {"Id": "classes.knight.oathV2TraitRebuke.Description", "English": "Deal more damage."},
+        2: {"Id": "classes.knight.oathV2TraitRebuke.Name", "English": "Suppress"},
+        3: {"Id": "classes.knight.traitDigIn.Description", "English": "Stand still."},
+    }
+    modifiers = [{"m_Name": f"knightTrait{name}Modifier", "DescriptionData": {"Description": {"m_PathID": text}}} for name, text in (("Rebuke", 1), ("DigIn", 3))]
+
+    assert read_trait_names(modifiers, messages) == {"knightTraitRebuke": "Suppress"}
+
+
 def test_normalize_unity_modifier_record_builds_selectable_enhancement():
     messages = {
         301: {
@@ -274,3 +290,18 @@ def test_items_with_the_same_name_stay_separate():
 
     assert first["catalogue_id"] == "local:item:cerim-leggings"
     assert second["catalogue_id"] == "local:item:cerim-leggings-22"
+
+
+def test_the_place_of_a_picture_counts_from_the_top():
+    details = SimpleNamespace(textureRectOffset=SimpleNamespace(x=100.2, y=50.0), textureRect=SimpleNamespace(width=200.0, height=300.0))
+    sprite = SimpleNamespace(m_Rect=SimpleNamespace(width=512.0, height=512.0), m_RD=details)
+
+    assert place_in_canvas(sprite) == [100, 162, 512, 512]
+
+
+def test_two_items_with_one_name_keep_their_own_picture():
+    names = {}
+
+    assert _picture_name("armor-shard", {"m_PathID": 1}, "11", names) == "armor-shard"
+    assert _picture_name("armor-shard", {"m_PathID": 2}, "22", names) == "armor-shard-22"
+    assert _picture_name("armor-shard", {"m_PathID": 1}, "33", names) == "armor-shard"

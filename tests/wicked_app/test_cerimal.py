@@ -561,3 +561,14 @@ def test_a_realm_that_was_read_before_is_not_read_again(monkeypatch):
 
     assert cerimal_module.inventory_snapshots_from_cerimal_document(document, None, realm) == []
     assert cerimal_module.realm_progress_from_cerimal_document(document, None, realm) == ({}, {})
+
+
+def test_the_hero_level_comes_from_the_small_document(monkeypatch):
+    monkeypatch.setattr(cerimal_module, "_parse_schema", lambda schema: schema)
+    monkeypatch.setattr(cerimal_module, "_document_content_payload", lambda document, dictionary: b"")
+    monkeypatch.setattr(cerimal_module, "_parse_root_field", lambda schema, payload, field: {"Level": 21}[field])
+
+    read = cerimal_module.hero_level_from_cerimal_document
+
+    assert read(SimpleNamespace(root_type="Quantum.CharacterMetadata", schema=None)) == 21
+    assert read(SimpleNamespace(root_type="Quantum.CharacterContents", schema=None)) is None

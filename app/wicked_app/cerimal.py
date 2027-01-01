@@ -195,6 +195,12 @@ def realm_progress_from_cerimal_document(
     return activity_statuses, world_events
 
 
+def hero_level_from_cerimal_document(document: CerimalDocument, dictionary: bytes | None = None) -> int | None:
+    if document.root_type != "Quantum.CharacterMetadata":
+        return None
+    return _node_int(_parse_root_field(_parse_schema(document.schema), _document_content_payload(document, dictionary), "Level"))
+
+
 def class_progress_from_cerimal_document(
     document: CerimalDocument,
     dictionary: bytes | None = None,
@@ -415,6 +421,8 @@ def _snapshot_from_item_instance(item: Any, index: int, item_path: str, slot: in
         "enchantmentExaltStacks": [exalt for _, _, exalt, _ in enchantments],
         "traitGuid": _blank_zero_guid(_node_guid(_find(item, "Enchantment.value.Trait.Asset.Id"))),
     }
+    if creation_level := _node_int(_find(item, "CreationLevel")):
+        snapshot["creationLevel"] = creation_level
     if gem_guids := _gem_guids(_find(item, "Enchantment.value.Gems")):
         snapshot["gemGuids"] = gem_guids
     if (potential := _node_int(_find(item, "Enchantment.value.Potential.value.StoredPoints"))) is not None:

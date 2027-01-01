@@ -12,15 +12,18 @@ from .database import (
     EQUIPMENT_ITEM_CATEGORIES,
     _clean_modifier_display_name,
     _modifier_quality_score,
+    known_value,
     list_owned_items,
     show_numbers_as_x,
 )
 from .equipment import slot_of
+from .game_rules import REQUIRED_LEVEL, asset_guid, value_at_level
 from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
 from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
 from .owned_display import _build_modifier_display, _format_numeric
 from .rolls import item_word, judge_score, judge_step
+from .save_import import HERO_LEVEL
 
 
 REWARD = "generated_activity_reward"
@@ -41,6 +44,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
         connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")
     )
     limits, names, activities = _enchantment_limits(connection), _gem_and_rune_names(connection), known_activities(connection)
+    gem_effects = _gem_effects(connection)
     held = Counter()
     copies = Counter()
     for item in items:
@@ -48,12 +52,14 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
             held[item["raw_fields"].get("asset_guid")] += item.get("quantity") or 1
             copies[item["catalogue_id"]] += 1
     first_seen = first_seen_times(connection)
+    level_curve, hero_level = known_value(connection, REQUIRED_LEVEL), known_value(connection, HERO_LEVEL)
     cards = []
     for item in items:
-        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities)
+        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities, gem_effects)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
+        card.update(required_level(card["slot"], item["raw_fields"].get("creationLevel"), level_curve, hero_level))
         if card["place"] == "trade":
             card["price"] = [{**cost, "held": held[cost["id"]]} for cost in card["price"]]
             card["affordable"] = bool(card["price"]) and all(cost["held"] >= cost["count"] for cost in card["price"])
@@ -69,6 +75,7 @@ def item_card(
     limits: dict[str, dict[str, Any]] | None = None,
     names: dict[str, str] | None = None,
     activities: dict[str, dict[str, str | None]] | None = None,
+    gem_effects: dict[str, str] | None = None,
 ) -> dict[str, object]:
     raw = item.get("raw_fields") or {}
     modifiers = item.get("modifier_rolls") or []
@@ -103,6 +110,7 @@ def item_card(
         "potential": raw.get("potential") or 0,
         "gemSlots": gem_slots,
         "gems": [(names or {}).get(guid, "Unknown gem") for guid in raw.get("gems") or []],
+        "gemEffects": [(gem_effects or {}).get(guid) for guid in raw.get("gems") or []],  # None when the app does not know it
         "runes": [(names or {}).get(guid, "Unknown rune") for guid in raw.get("runes") or []],
         "rerolls": raw.get("reRollCount") or 0,
         "roll": max(rolls, default=None),
@@ -114,6 +122,18 @@ def item_card(
         "price": raw.get("tradePrice") or [],
         "activity": rewarding_activity(str(raw.get("activityGuid")), raw.get("activityKind"), activities or {}),
     }
+
+
+def required_level(slot: str | None, creation_level: int | None, curve: list[Any] | None, hero_level: int | None) -> dict[str, int | None]:
+    """The hero level that an item needs. The heroLevel is there only when it is too low for the item.
+
+    The game reads the curve at the level on which the item was made. How it rounds a fraction is not known.
+    """
+    if slot in (None, "ring", "offhand") or not creation_level or not curve:
+        return {"requiredLevel": None, "heroLevel": None}
+    needed = value_at_level(curve, creation_level)
+    is_too_low = hero_level is not None and hero_level < int(needed)
+    return {"requiredLevel": int(needed) if needed == int(needed) else None, "heroLevel": hero_level if is_too_low else None}
 
 
 def type_name(category: str | None, subcategory: str | None, item_type: str | None = None) -> str:
@@ -161,7 +181,7 @@ def _limits_of(modifier: dict[str, Any], limits: dict[str, dict[str, Any]]) -> d
 def _effect_with_limits(
     modifier: dict[str, Any], shown: dict[str, Any], limits: dict[str, Any], item_level: int | None
 ) -> dict[str, object]:
-    effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"]}
+    effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"], "kind": limits.get("enchantmentKind")}
     step = modifier.get("enchantmentLevel")  # an older save has no level, and its values had another curve
     curve = [] if step is None else limits.get("valueCurve") or []
     shows_no_number = effect["readable"] and "{" not in str(modifier.get("template") or modifier.get("display_name"))
@@ -186,6 +206,15 @@ def _gem_and_rune_names(connection: sqlite3.Connection) -> dict[str, str]:
         for row in rows
         for identifier in json.loads(row["raw_identifiers"])
         if identifier.startswith("assetGuid:")
+    }
+
+
+def _gem_effects(connection: sqlite3.Connection) -> dict[str, str]:
+    rows = connection.execute("select raw_identifiers, modifier_data from catalogue_items where category_slug = 'gems'")
+    return {
+        str(asset_guid(json.loads(row["raw_identifiers"]))): show_numbers_as_x(text)
+        for row in rows
+        if (text := json.loads(row["modifier_data"]).get("effectText"))
     }
 
 

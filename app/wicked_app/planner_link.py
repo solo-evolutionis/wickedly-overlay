@@ -7,7 +7,8 @@ import re
 import sqlite3
 from typing import Any
 
-from .builds import trait_name
+from .builds import TRAIT_NAMES, trait_name
+from .database import known_value
 from .equipment import fits_slot, slot_of
 from .game_rules import asset_guid
 from .lookup import RAW_NAME, effect_key, effect_label
@@ -215,10 +216,11 @@ def _known_ids(connection: sqlite3.Connection, look: dict[str, Any]) -> dict[str
             known["item"][_link_id(f"i:{guid}")] = item
             if row["record_type"] == "rune":
                 runes[identifiers[0]] = item
+    trait_names = known_value(connection, TRAIT_NAMES) or {}
     for row in connection.execute("select name, traits from character_classes"):
         class_name = re.sub(r"(?<=[a-z])(?=[A-Z])", "-", row["name"].removesuffix("Class")).lower()
         class_name = CLASS_SPELLINGS.get(class_name, class_name)
         known["rune"].update({_link_id(f"r:{class_name}:{name}"): rune for name, rune in runes.items()})
         for guid, _cost, name in json.loads(row["traits"]):
-            known["trait"][_link_id(f"t:{name}")] = {"id": str(guid), "name": trait_name(name)}
+            known["trait"][_link_id(f"t:{name}")] = {"id": str(guid), "name": trait_name(name, trait_names)}
     return known

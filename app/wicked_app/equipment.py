@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 
 # The numbers are the item type flags of the game's enchantment records.
 SLOT_FLAGS = {
@@ -27,3 +29,15 @@ def slot_of(category: str | None, item_type: str | None) -> str | None:
 
 def fits_slot(flags: int | None, slot: str) -> bool:
     return bool((flags or 0) & SLOT_FLAGS[slot])
+
+
+HAVE, NOW, LATER = 0, 1, 2
+SHOP_PLACES = {"shop", "trade"}  # the stock of a merchant
+PLACE_TIERS = {"equipped": HAVE, "bag": HAVE, "stash": HAVE, "quest": HAVE, "shop": NOW, "sold": NOW}
+
+
+def tier(card: dict[str, Any]) -> int:
+    """If the player has this card, can get it now, or has to wait for it."""
+    if card["place"] == "trade":
+        return NOW if card.get("affordable") else LATER
+    return PLACE_TIERS.get(card["place"], LATER)

@@ -26,14 +26,18 @@ from .database import (
     connect_database,
     initialize_database,
     upsert_catalogue_item,
+    item_sources,
     replace_character_classes,
+    replace_item_sources,
     replace_merchant_sources,
+    set_known_value,
 )
 from .local_only import LocalOnly
 from .lookup import enchantment_labels, lookup
 from .file_safety import safe_relative_name
 from .planner_link import read_planner_link
-from .pickups import OWN_PLACES, PickupOverlay, Pickups
+from .pickups import PickupOverlay, Pickups
+from .places import PlaceOwners
 from .player_items import merchant_pictures, player_items
 from .save_import import (
     SAVE_IMPORT_MAX_BYTES,
@@ -45,15 +49,17 @@ from .save_import import (
 from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
-from .shop_watch import ShopWatch
+from .screen_watch import ON_SCREENS, ScreenWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build
+from .builds import TRAIT_NAMES, activate_build, build_advice, class_progress, delete_build, list_builds, name_parts, save_build, wearable_items
+from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
-from .game_rules import add_game_rules, read_game_rules
-from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
+from .game_rules import REQUIRED_LEVEL, GameRules, add_game_rules, read_game_rules
+from .item_sources import ItemSources, source_rows
+from .highlights import OPTION_PREFIX, REASONS, item_answers
 from .item_card import ItemCard, ScreenReader
-from .key_lists import KeyList, OpenList, build_list_content, shop_list_content
+from .key_lists import KeyList, ListSteps, build_list_content, shop_list_content
 from .unity_catalogue import extract_unity_qdb_catalogue
 
 
@@ -103,8 +109,6 @@ class OverlayRequest(BaseModel):
     on: bool
 
 
-SHOP_PLACES = {"shop", "trade"}
-HIGHLIGHT_PLACES = OWN_PLACES | SHOP_PLACES
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -116,7 +120,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 7  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 11  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -165,8 +169,11 @@ def create_app(
             app_update.check_in_background()
         for part in overlay_parts:
             part.start()
+        if overlay_parts:
+            list_steps.start()
         yield
         updates.stop()
+        list_steps.stop()
         for part in overlay_parts:
             part.stop()
 
@@ -252,25 +259,36 @@ def create_app(
     def lookup_route() -> dict[str, object]:
         return _cached_db_payload("lookup", (), lambda: lookup(connection))
 
-    def builds_payload() -> dict[str, object]:
-        cards = _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
+    def read_cards() -> list[dict[str, Any]]:
+        return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
+
+    def builds_payload(cards: list[dict[str, Any]]) -> dict[str, Any]:
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
-        name_effects(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)))
+        name_parts(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)), classes)
         active = next((build for build in builds if build["active"]), None)
+        wearable = {build["id"]: wearable_items(build, cards) for build in builds}
+        protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
+        sources = ItemSources(_cached_db_payload("item-sources", (), lambda: item_sources(connection)), cards)
+        advice = build_advice(active, cards, classes, protected, sources) if active else None
+        answers = item_answers(cards, advice, enabled_reasons())
+        if advice:
+            del advice["cards"]
         return {
             "builds": builds,
             "classes": classes,
-            "advice": build_advice(active, cards, classes) if active else None,
+            "advice": advice,
+            "answers": answers,
+            "donors": donors_by_effect(cards, set().union(*wearable.values())),
         }
 
     def changed_builds() -> dict[str, object]:
         draw_again()
-        return builds_payload()
+        return builds_payload(read_cards())
 
     @app.get("/api/builds")
     def builds_route() -> dict[str, object]:
-        return builds_payload()
+        return builds_payload(read_cards())
 
     @app.post("/api/builds")
     def save_build_route(request: BuildRequest) -> dict[str, object]:
@@ -312,7 +330,7 @@ def create_app(
         result = extract_unity_qdb_catalogue(
             bundle_dir,
             assets_root=paths.assets,
-            replace_pictures=_is_other_game_build(),
+            replace_pictures=_has_older_pictures(),
         )
         if not result.items:
             raise HTTPException(
@@ -322,10 +340,10 @@ def create_app(
 
         updates.progress = "Step 2 of 3: enchantment values"
         items = result.items
-        rules = None
+        rules = GameRules()
         try:
-            if rules := read_game_rules(app_settings.game_install):
-                items = add_game_rules(items, rules, result.modifier_templates)
+            if found := read_game_rules(app_settings.game_install):
+                items, rules = add_game_rules(items, found, result.modifier_templates), found
         except Exception as error:  # a new game build can change the format; names and pictures still work
             print(f"Enchantment values could not be read from quantumDatabase.bin ({error})")
 
@@ -333,10 +351,14 @@ def create_app(
         clear_game_catalogue_snapshot(writer)
         for item in items:
             upsert_catalogue_item(writer, item)
-        replace_merchant_sources(writer, result.activity_names, rules.trade_costs if rules else {}, rules.first_talks if rules else {})
+        replace_merchant_sources(writer, result.activity_names, rules.trade_costs, rules.first_talks)
         replace_activities(writer, result.activities)
-        replace_character_classes(writer, result.class_names, rules.character_classes if rules else {})
-        record_game_build(writer, "catalogue", installed_build_number(app_settings.game_install))
+        replace_character_classes(writer, result.class_names, rules.character_classes)
+        set_known_value(writer, TRAIT_NAMES, result.trait_names)
+        game_build = installed_build_number(app_settings.game_install)
+        replace_item_sources(writer, source_rows(rules, items, result.activity_names, game_build))
+        set_known_value(writer, REQUIRED_LEVEL, rules.curves.get(REQUIRED_LEVEL))
+        record_game_build(writer, "catalogue", game_build)
         record_game_build(writer, "catalogue-format", CATALOGUE_FORMAT)
         return len(items)
 
@@ -347,11 +369,13 @@ def create_app(
             yield writer
         with database_lock:
             _invalidate_route_cache()
+        screen_watch.save_was_read()  # it keeps the cards until they change
 
-    def _is_other_game_build() -> bool:
+    def _has_older_pictures() -> bool:
         with database_lock:
-            catalogue_build = recorded_game_build(connection, "catalogue")
-        return catalogue_build not in (None, installed_build_number(app_settings.game_install))
+            catalogue_build, catalogue_format = (recorded_game_build(connection, subject) for subject in ("catalogue", "catalogue-format"))
+        newest = (installed_build_number(app_settings.game_install), CATALOGUE_FORMAT)
+        return catalogue_build is not None and (catalogue_build, catalogue_format) != newest
 
     def newest_saves() -> list[Path]:
         if app_settings.save_root is None:
@@ -390,16 +414,28 @@ def create_app(
 
     pickups = Pickups()
 
-    def cards_and_advice() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"], builds_payload()["advice"]
+    def cards_and_answers() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        cards = read_cards()
+        return cards, builds_payload(cards)["answers"]
+
+    def read_items_on_screens() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        cards, answers = cards_and_answers()
+        shown = [card for card in cards if card["place"] in ON_SCREENS]
+        return shown, {card["key"]: answers[card["key"]] for card in shown}
+
+    def read_shop_list() -> str:
+        cards = read_cards()
+        payload = builds_payload(cards)
+        return shop_list_content(cards, payload["answers"], payload["advice"] is not None)
 
     def read_build_list() -> str:
-        payload = builds_payload()
+        cards = read_cards()
+        payload = builds_payload(cards)
         active = next((build for build in payload["builds"] if build["active"]), None)
-        return build_list_content(active, payload["advice"], cards_and_advice()[0], payload["classes"])
+        return build_list_content(active, payload["advice"], cards, payload["classes"], payload["answers"])
 
     def find_pickups() -> tuple[list[str], list[str]]:
-        found = pickups.find(*cards_and_advice(), enabled_reasons())
+        found = pickups.find(*cards_and_answers())
         return found if is_overlay_option_on("pickup-cards") else ([], [])
 
     def enabled_reasons() -> set[str]:
@@ -412,14 +448,18 @@ def create_app(
 
     is_overlay_possible = overlay_address is not None and sys.platform == "win32"
     pickup_overlay = PickupOverlay(find_pickups=find_pickups, address=overlay_address or "", work_dir=paths.scratch / "overlay")
-    open_list = OpenList()
+    owners = PlaceOwners()
+
+    def keys_on() -> list[bool]:
+        return [part.is_on for part in (shop_list, build_list, item_card)]
+
     shop_list = KeyList(
         name="shop list",
         query="list=1",
-        make_key=lambda overlay: overlay.ListKeys(),
+        make_key=lambda overlay: overlay.HotKey(overlay.VK_F7),
         taken_message="Another program uses F7. The controller buttons still work.",
-        open_list=open_list,
-        read_content=lambda: shop_list_content(*cards_and_advice(), highlights_route()),
+        owners=owners,
+        read_content=lambda: (keys_on(), read_shop_list()),
         is_on=is_overlay_option_on("shop-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
@@ -429,30 +469,35 @@ def create_app(
         query="build=1",
         make_key=lambda overlay: overlay.HotKey(overlay.VK_F8),
         taken_message="Another program uses F8.",
-        open_list=open_list,
-        read_content=read_build_list,
+        owners=owners,
+        read_content=lambda: (keys_on(), read_build_list()),
         is_on=is_overlay_option_on("build-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "build-list",
     )
     screen_reader = ScreenReader()
     item_card = ItemCard(
-        read_cards=lambda: cards_and_advice()[0],
-        read_reasons=lambda: highlights_route(),
+        read_cards=read_cards,
+        read_answers=lambda: cards_and_answers()[1],
         reader=screen_reader,
+        owners=owners,
         is_on=is_overlay_option_on("item-card"),
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
-    shop_watch = ShopWatch(
-        read_shops=lambda: ([card for card in cards_and_advice()[0] if card["place"] in SHOP_PLACES], highlights_route()),
+    screen_watch = ScreenWatch(
+        read_cards=read_items_on_screens,
+        read_keys=keys_on,
         reader=screen_reader,
+        owners=owners,
         assets=paths.data_root,
         is_on=is_overlay_option_on("shop-highlights"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-watch",
     )
-    switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": shop_watch}
+    switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": screen_watch}
+    owners.tell_change = screen_watch.owners_changed
+    list_steps = ListSteps((shop_list, build_list))
     overlay_parts = (pickup_overlay, *switched_parts.values()) if is_overlay_possible else ()
 
     def draw_again() -> None:
@@ -469,7 +514,7 @@ def create_app(
             "shopList": {"on": shop_list.is_on, "error": shop_list.error},
             "buildList": {"on": build_list.is_on, "error": build_list.error},
             "itemCard": {"on": item_card.is_on, "error": item_card.error},
-            "shopHighlights": {"on": shop_watch.is_on, "error": shop_watch.error},
+            "shopHighlights": {"on": screen_watch.is_on, "error": screen_watch.error},
         }
 
     def outdated_game() -> object | None:
@@ -541,12 +586,6 @@ def create_app(
             part.is_on = request.on
         draw_again()  # a reason can change what they all show
         return overlay_state()
-
-    @app.get("/api/highlights")
-    def highlights_route() -> dict[str, object]:
-        cards, advice = cards_and_advice()
-        worn, enabled = [card for card in cards if card["place"] == "equipped"], enabled_reasons()
-        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in HIGHLIGHT_PLACES}
 
     @app.post("/api/overlay/example")
     def overlay_example_route() -> dict[str, object]:

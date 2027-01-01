@@ -72,6 +72,7 @@ class UnityCatalogueResult:
     activity_names: dict[int, str] = field(default_factory=dict)
     activities: dict[int, dict[str, str | None]] = field(default_factory=dict)
     class_names: dict[int, str] = field(default_factory=dict)
+    trait_names: dict[str, str] = field(default_factory=dict)
 
 
 def _ref_path_id(value: Any) -> int | None:
@@ -284,14 +285,25 @@ def _sprite_at(object_by_path_id: dict[int, Any], reference: Any) -> Any | None:
     return found if found is not None and str(found.type.name) == "Sprite" else None
 
 
-def _export_sprite_icon(object_by_path_id: dict[int, Any], reference: Any, output_root: Path, slug: str, pictures: PictureWriter) -> str | None:
+def _export_sprite_icon(object_by_path_id: dict[int, Any], reference: Any, output: Path, pictures: PictureWriter) -> str | None:
     sprite = _sprite_at(object_by_path_id, reference)
     if sprite is None:
         return None
-    output = output_root / f"{slug}.png"
     if pictures.needs(output):
-        pictures.save(sprite.read().image, output)
+        picture = sprite.read()
+        pictures.save(picture.image, output, place_in_canvas(picture))
     return f"assets/catalogue/{output.name}"
+
+
+def place_in_canvas(sprite: Any) -> list[int]:
+    """Where the game draws this picture on its canvas. The game counts from the bottom, a picture file from the top."""
+    canvas, offset = sprite.m_Rect, sprite.m_RD.textureRectOffset
+    return [round(offset.x), round(canvas.height - offset.y - sprite.m_RD.textureRect.height), round(canvas.width), round(canvas.height)]
+
+
+def _picture_name(slug: str, reference: Any, asset_guid: str | None, names: dict[str, int | None]) -> str:
+    """Two items can share a name and still look different."""
+    return slug if names.setdefault(slug, _ref_path_id(reference)) == _ref_path_id(reference) else f"{slug}-{asset_guid}"
 
 
 def _asset_guid_value_text(tree: dict[str, Any]) -> str | None:
@@ -331,6 +343,18 @@ def read_activities(
                 "picture": None if sprite is None else export_activity_picture(sprite, ui_root, pictures),
             }
     return activities
+
+
+def read_trait_names(modifiers: list[dict[str, Any]], messages: dict[int, dict[str, Any]]) -> dict[str, str]:
+    """The name on the screen of each class trait, per name in the files. Its modifier points to the description, and the name stands next to that."""
+    texts = {message.get("Id"): clean_localized_template(str(message.get("English") or "")) for message in messages.values()}
+    names = {}
+    for tree in modifiers:
+        modifier, description = str(tree.get("m_Name") or ""), _message(messages, _ref_path_id(tree.get("DescriptionData", {}).get("Description")))
+        name = texts.get(f"{str(description.get('Id') or '').removesuffix('.Description')}.Name")
+        if name and "Trait" in modifier:
+            names[modifier.removesuffix("Modifier")] = name
+    return names
 
 
 def extract_unity_qdb_catalogue(
@@ -401,20 +425,18 @@ def _read_records(
         if short_class in CHARACTER_CLASS_CLASSES and guid_value:
             class_names[int(guid_value)] = str(tree.get("m_Name") or "").strip()
 
+    trait_names = read_trait_names([tree for short_class, tree in game_records if short_class in MODIFIER_CLASSES], messages)
     records: list[dict[str, object]] = []
     seen_ids: set[str] = set()
+    picture_names: dict[str, int | None] = {}
     for short_class, tree in game_records:
         record: dict[str, object] | None = None
         if short_class in ITEM_CLASSES:
             name_msg = _message(messages, _ref_path_id(tree.get("ItemNameMsg")))
             display_name = str(name_msg.get("English") or tree.get("m_Name") or "")
-            icon_path = _export_sprite_icon(
-                object_by_path_id,
-                tree.get("ItemIcon"),
-                assets_root / "catalogue",
-                _unity_slug(display_name or str(tree.get("m_Name") or "item")),
-                pictures,
-            )
+            slug = _unity_slug(display_name or str(tree.get("m_Name") or "item"))
+            picture_name = _picture_name(slug, tree.get("ItemIcon"), _asset_guid_value_text(tree), picture_names)
+            icon_path = _export_sprite_icon(object_by_path_id, tree.get("ItemIcon"), assets_root / "catalogue" / f"{picture_name}.png", pictures)
             record = normalize_unity_item_record(
                 tree,
                 script_class=short_class,
@@ -435,4 +457,4 @@ def _read_records(
         seen_ids.add(catalogue_id)
         records.append(record)
 
-    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, activities, class_names)
+    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, activities, class_names, trait_names)

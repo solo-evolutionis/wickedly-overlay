@@ -10,7 +10,7 @@ from app.wicked_app.settings import AppSettings
 
 
 ANY_HELMET, ANY_GLOVES = 3910856214, 2462097032  # taken from public builds of the site
-WHITE, BLUE, GOLD = 0, 1, 3
+WHITE, BLUE, PLAGUED, GOLD = 0, 1, 2, 3
 MAIN, HELMET, GLOVES, TOOL = 0, 2, 4, 9
 
 
@@ -80,7 +80,9 @@ def client(tmp_path: Path):
         _record("item", 17, "clearRuby", "gems", "EnchantGemItemDataAsset"),
         _record("enchantment-ref", 21, "health", text="Health increased by {0}", fits=18),
         _record("enchantment-ref", 22, "gold", text="Attacks explode", kind=3, fits=2),
-        _record("enchantment-ref", 23, "drawback", text="Focus Gain Decreased", kind=9, fits=18),
+        _record("enchantment-ref", 23, "drawback", text="Focus Gain Decreased", kind=2, fits=18),
+        _record("enchantment-ref", 25, "plagued", text="Gain {0} Health on Parry", kind=1, fits=18),
+        _record("enchantment-ref", 26, "trait", text="Durable", kind=4, fits=18),
     ):
         upsert_catalogue_item(connection, record)
     names = {7: "monkClass", 1: "monkReworkTraitIronSkin", 8: "frostMageClass", 9: "stormbringerClass"}
@@ -179,6 +181,29 @@ def test_what_is_left_out_is_named(client):
 )
 def test_a_wrong_link_says_what_to_do(client, link, words):
     assert words in _problem(client, link)
+
+
+def test_a_plagued_item_gets_its_plagued_enchantment_but_not_the_drawback(client):
+    draft = _read(client, _code(gear={HELMET: _gear("i:12", PLAGUED, ["e:21", "e:25", "e:23"])})).json()
+
+    [hood] = draft["build"]["pieces"]
+    assert [effect["label"] for effect in hood["effects"]] == ["Health increased by X", "Gain X Health on Parry"]
+    assert draft["notes"] == ["Left out for Hood, because a build here cannot ask for it: Focus Gain Decreased"]
+
+
+def test_old_traits_and_drawbacks_cannot_be_chosen_for_a_build(client):
+    rarities = {entry["key"]: entry["rarity"] for entry in client.get("/api/lookup").json()["enchantments"]}
+
+    assert rarities == {"health increased": "magical", "attacks explode": "legendary", "gain health on parry": "plagued"}
+
+
+def test_a_saved_build_keeps_an_old_trait(client):
+    old = {"name": "Old", "pieces": [{"slot": "helmet", "rarity": "plagued", "effects": [{"key": "durable", "label": "Durable"}]}]}
+
+    saved = client.post("/api/builds", json=old).json()
+
+    assert saved["builds"][0]["pieces"][0]["effects"] == [{"key": "durable", "label": "Durable"}]
+    assert saved["advice"]["pieces"][0]["effects"][0]["label"] == "Durable"
 
 
 def test_a_link_needs_the_game_data(tmp_path: Path):

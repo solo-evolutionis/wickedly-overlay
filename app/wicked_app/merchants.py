@@ -45,7 +45,7 @@ class Merchants:
             return {}
 
         merchant = readable_name(found["merchant"])
-        stock_level = _stock_level(found)
+        stock_level = stock_level_of(found)
         shop_level = self._shop_level(found["merchant"], activity_statuses)
         if shop_level is None:
             return {"merchant": merchant}
@@ -82,7 +82,7 @@ class Merchants:
         levels: dict[str, list[int]] = {}
         for name in self.activity_names.values():
             if found := RESTOCK_NAME.fullmatch(name):
-                levels.setdefault(found["merchant"], []).append(_stock_level(found))
+                levels.setdefault(found["merchant"], []).append(stock_level_of(found))
         return levels
 
     @cached_property
@@ -94,7 +94,7 @@ class Merchants:
         return levels
 
 
-def _stock_level(found: re.Match[str]) -> int:
+def stock_level_of(found: re.Match[str]) -> int:
     return 0 if found["early"] else int(found["level"] or 1)
 
 

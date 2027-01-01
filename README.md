@@ -17,7 +17,7 @@ The app reads your own save. It knows your items, your rolls, your shops and you
 |---|---|
 | Is this drop any good? | Each enchantment shows its roll, the best roll at that item level and the best in the game. |
 | Which shop is worth a visit? | **Next stop** lists the shops that you have met, with what they sell now. It also has trades, active bounties and challenges, and what you sold. |
-| What does my build still need? | **Builds** compares your build with everything that you own. Make one yourself, or paste a planner link of [No Muffins for the Wicked](https://nomuffinsforthewicked.com). |
+| What does my build still need? | **Builds** starts with your next steps, and says where missing items come from. It compares your build with everything that you own. Make one yourself, or paste a planner link of [No Muffins for the Wicked](https://nomuffinsforthewicked.com). |
 | Can I use the enchantment of this item? | The app names the donors for your build, and says what it costs to move an enchantment. |
 | What exists at all? | **Database** has every item and enchantment of your installed game. |
 
@@ -54,10 +54,11 @@ Run it again to repair the app.
 | **F8** | What your build still needs, and what you can get now |
 | **F9** | How good the item is that you look at |
 
-Press the key again to close it. Two things come by themselves:
+Press the key again to close it. Three things come by themselves:
 
 - **You pick up something useful**: a card says what it is and why.
-- **You trade with a merchant**: a list shows what is worth a look there, and those items get a frame. This needs a 16:9 screen.
+- **You trade with a merchant**: a list shows what is worth a look there.
+- **You look at items**: marks say what to wear, use as a donor or take a gem from. They are in shops, your inventory and chests, and at the wanted enchantments of an item. This needs a 16:9 screen.
 
 You choose in **Settings** what shows and what counts as useful. When you close the window, the app stays next to the clock, so this still works. Right-click its icon and choose **Quit** to stop it.
 

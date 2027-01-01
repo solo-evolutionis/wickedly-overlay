@@ -1,4 +1,5 @@
-import { el, plural } from "./dom.js";
+import { el, isNarrow, plural } from "./dom.js";
+import { slotMark } from "./marks.js";
 import { isNew, store } from "./store.js";
 
 export const HAVE = new Set(["equipped", "bag", "stash", "quest"]);
@@ -25,9 +26,27 @@ const STAT_ICONS = [
 
 export const cardOf = (id) => store.items.find((card) => card.id === id);
 
-export const reasonsFor = (card) => store.highlights[card.key] ?? [];
+const NO_ANSWER = { kind: null, word: "", detail: "", note: "", reasons: [] };
+export const answerFor = (card) => store.builds.answers[card.key] ?? NO_ANSWER;
 
-export const adviceFor = (card) => store.builds.advice?.cards[card.id] ?? null;
+export const reasonsFor = (card) => answerFor(card).reasons;
+
+// The answer of Python, when it comes from the build. The switches in Settings do not change it.
+export const adviceFor = (card) => (["wear", "part", "donor", "gem"].includes(answerFor(card).kind) ? answerFor(card) : null);
+
+// What you wear needs no mark, and what you have is no offer to look at.
+function markFor(card) {
+  const { kind } = answerFor(card);
+  return card.place === "equipped" || (kind === "look" && HAVE.has(card.place)) ? null : kind;
+}
+
+export function wantedClass(card) {
+  const advice = adviceFor(card);
+  return advice ? ` is-wanted${["donor", "gem"].includes(advice.kind) ? " is-taken-out" : ""}` : "";
+}
+
+// The lists show an item for the build only when that reason is on in Settings.
+export const isForBuild = (card) => reasonsFor(card).some(({ name }) => ["build", "donor"].includes(name));
 
 export function kindLine(card) {
   const rarity = card.rarity === "common" ? "" : RARITY[card.rarity] ?? "";
@@ -59,31 +78,31 @@ export function missingText(card) {
 }
 
 export function slot(card, size = "") {
+  const mark = markFor(card);
   return el(
     "span",
     { class: `slot rarity-${card.rarity ?? "common"} ${size}` },
     card.image ? el("img", { src: `/${card.image}`, alt: "", loading: "lazy" }) : el("span", { class: "slot-letter" }, card.name[0]),
     card.quantity > 1 ? el("span", { class: "quantity" }, String(card.quantity)) : null,
+    mark && slotMark(mark),
   );
 }
 
 export function verdict(card) {
-  const advice = adviceFor(card);
-  if (advice) return [advice.word, card.place === "trade" ? priceText(card) : advice.detail];
-  const [first, ...others] = NOW.has(card.place) ? reasonsFor(card) : [];
-  if (first) return [first.word, card.place === "trade" ? priceText(card) : others.map((reason) => reason.word).join(", ") || (first.name === "higher-level" && first.detail)];
-  if (card.place === "trade") return card.affordable ? ["You can pay", priceText(card)] : ["Not yet", priceText(card)];
-  if (card.place === "shop" && card.gear && store.builds.advice?.total) return ["Skip", "Not in your build"];
-  return [card.rollWord, card.owned && !HAVE.has(card.place) ? `You own ${card.owned}` : ""];
+  const { word, detail } = answerFor(card);
+  return [word, card.place === "trade" ? priceText(card) : detail];
 }
 
 const newTag = (card) => isNew(card) && el("span", { class: "new-tag" }, "New");
+
+const QUIET_WORDS = new Set(["Wait", "Not yet", "Skip", "Low roll", "Fair roll", "Roll not known"]);
+const loudness = (word) => (QUIET_WORDS.has(word) ? "is-quiet" : "");
 
 export function itemRow(card, onselect, title = null) {
   const [word, detail] = verdict(card);
   return el(
     "button",
-    { type: "button", class: `item-row rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    { type: "button", class: `item-row rarity-${card.rarity}${wantedClass(card)}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
     slot(card),
     el(
       "span",
@@ -93,22 +112,29 @@ export function itemRow(card, onselect, title = null) {
       card.effects.map((effect) => el("span", { class: effect.bad ? "item-effect is-bad" : "item-effect" }, effect.text)),
       card.place === "trade" && !card.affordable ? el("span", { class: "item-kind" }, missingText(card)) : null,
     ),
-    word || detail ? el("span", { class: "verdict" }, word, detail && el("small", {}, detail)) : null,
+    word || detail ? el("span", { class: `verdict ${loudness(word)}` }, word, detail && el("small", {}, detail)) : null,
   );
 }
 
 export function itemTile(card, onselect) {
   return el(
     "button",
-    { type: "button", class: `item-tile rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    { type: "button", class: `item-tile rarity-${card.rarity}${wantedClass(card)}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
     slot(card, "slot-tile"),
     el("span", { class: "item-name" }, card.name, newTag(card)),
-    adviceFor(card) && el("strong", {}, adviceFor(card).word),
+    adviceFor(card) && el("strong", { class: loudness(adviceFor(card).word) }, adviceFor(card).word),
   );
+}
+
+function levelFact({ requiredLevel, heroLevel }) {
+  const needed = requiredLevel ? `Required level ${requiredLevel}` : "";
+  const tooLow = heroLevel ? `Your level is ${heroLevel}, too low for this item` : "";
+  return [needed, tooLow].filter(Boolean).join(". ");
 }
 
 function gearFacts(card) {
   return [
+    levelFact(card),
     card.gems?.length && `Gems: ${card.gems.join(", ")}`,
     card.gemSlots > (card.gems?.length ?? 0) && plural(card.gemSlots - (card.gems?.length ?? 0), "free gem slot"),
     card.runes?.length && `Runes: ${card.runes.join(", ")}`,
@@ -151,8 +177,24 @@ export function effectLine(effect) {
   );
 }
 
+export const stepPiece = ({ name, piece }) => (piece && piece !== name ? `For ${piece}` : "");
+
+// Python chooses the steps. Every page shows them in this way.
+export function nextSteps({ steps, wearNow }, onselect) {
+  const step = (title, detail, where, cardId) => {
+    const card = cardOf(cardId);
+    return el("li", { class: "need" }, el("div", { class: "need-line" }, el("div", {}, title), detail && el("strong", {}, detail)), el("p", { class: "group-note" }, where), card && itemRow(card, onselect));
+  };
+  const list = (title, rows) => rows.length > 0 && el("section", { class: "group" }, el("h2", {}, title), el("ul", { class: "needs" }, rows));
+  return [
+    list("Next steps", steps.map((entry) => step(`${entry.action}: ${entry.name}`, stepPiece(entry), entry.where, entry.cardId))),
+    list("Wear until then", wearNow.map(({ cardId, note }) => step(cardOf(cardId).name, "", `${note}.`, cardId))),
+  ].filter(Boolean);
+}
+
 export function itemPanel(card, extra = null) {
-  const advice = card.id && store.builds.advice ? adviceFor(card) : null;
+  const advice = adviceFor(card);
+  const { note } = answerFor(card);
   const facts = gearFacts(card);
   const owned = card.owned && ["shop", "trade", "later", "reward", "sold"].includes(card.place) ? `You already own ${card.owned}` : "";
   return el(
@@ -164,9 +206,9 @@ export function itemPanel(card, extra = null) {
     placeLine(card) &&
       el(
         "div",
-        { class: "call" },
-        advice && el("strong", { class: "advice" }, `${advice.word}. ${advice.detail}`),
-        advice?.word === "Donor" && el("span", {}, "Moving the enchantment destroys this item."),
+        { class: `call${wantedClass(card)}` },
+        advice && el("strong", { class: loudness(advice.word) || "advice" }, `${advice.word}. ${advice.detail}`),
+        note && el("span", {}, note),
         el("strong", {}, placeLine(card)),
         card.place === "trade" && el("span", {}, `Costs ${priceText(card)}. ${missingText(card)}.`),
         owned && el("span", {}, `${owned}.`),
@@ -181,22 +223,27 @@ export function itemPanel(card, extra = null) {
 export function panelHost() {
   const host = el("aside", { class: "panel", "aria-label": "Selected item" });
   let opener = null;
+  const release = () => document.querySelectorAll("[data-card][aria-pressed]").forEach((button) => button.removeAttribute("aria-pressed"));
   const close = () => {
     host.classList.remove("is-open");
+    if (isNarrow()) release();
     opener?.focus();
   };
   host.addEventListener("keydown", (event) => event.key === "Escape" && close());
   const show = (content, source = null) => {
     host.replaceChildren(el("button", { type: "button", class: "button panel-close", onclick: close }, "Close"), content);
     host.scrollTop = 0;
-    for (const old of document.querySelectorAll("[data-card][aria-pressed]")) old.removeAttribute("aria-pressed");
+    release();
+    host.classList.toggle("is-open", Boolean(source));
     if (!source) return;
     opener = source;
     source.setAttribute("aria-pressed", "true");
-    host.classList.add("is-open");
-    if (matchMedia("(max-width: 1099px)").matches) host.firstChild.focus();
+    if (isNarrow()) host.firstChild.focus();
   };
-  const clear = () => host.replaceChildren(el("p", { class: "panel-hint" }, "Select an item to see it here."));
+  const clear = () => {
+    host.classList.remove("is-open");
+    host.replaceChildren(el("p", { class: "panel-hint" }, "Select an item to see it here."));
+  };
   clear();
   return { host, clear, close, show, showCard: (card, source = null) => show(itemPanel(card), source) };
 }

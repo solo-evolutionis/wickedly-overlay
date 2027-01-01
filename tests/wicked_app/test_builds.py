@@ -4,8 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.wicked_app.api import create_app
-from app.wicked_app.builds import build_advice
-from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress
+from app.wicked_app.builds import TRAIT_NAMES, build_advice
+from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress, set_known_value
 from app.wicked_app.equipment import SLOT_FLAGS
 from app.wicked_app.item_card import ItemCard
 from app.wicked_app.key_lists import KeyList
@@ -17,7 +17,7 @@ EVERY_SLOT = sum(SLOT_FLAGS.values())
 
 
 def _effect(key, score=50, fits=EVERY_SLOT, group=0):
-    return {"key": key, "label": key.title(), "score": score, "fits": fits, "group": group}
+    return {"key": key, "label": key.title(), "score": score, "fits": fits, "group": group, "kind": 0, "readable": True, "bad": False}
 
 
 def _card(card_id, slot="helmet", place="bag", effects=(), **fields):
@@ -86,22 +86,22 @@ def test_a_donor_that_breaks_a_rule_is_not_used(donor):
 
 
 @pytest.mark.parametrize(
-    ("place", "embers", "is_now", "wait"),
+    ("place", "embers", "is_now", "note"),
     [
-        ("bag", 0, False, "Keep as donor. Needs an Essence Ember."),
-        ("shop", 0, False, "Needs an Essence Ember."),
-        ("bag", 1, True, ""),
-        ("shop", 1, True, ""),
-        ("later", 1, False, ""),
+        ("bag", 0, False, "Keep as donor. Needs an Essence Ember. Moving the enchantment destroys this item."),
+        ("shop", 0, False, "Needs an Essence Ember. Moving the enchantment destroys this item."),
+        ("bag", 1, True, "Moving the enchantment destroys this item."),
+        ("shop", 1, True, "Moving the enchantment destroys this item."),
+        ("later", 1, False, "Moving the enchantment destroys this item."),
     ],
 )
-def test_a_donor_is_for_now_only_with_an_essence_ember(place, embers, is_now, wait):
+def test_a_donor_is_for_now_only_with_an_essence_ember(place, embers, is_now, note):
     donor = _card("donor", slot="gloves", place=place, effects=[_effect("health")])
     ember = _card("ember", slot=None, name="Essence Ember", quantity=embers)
 
-    [effect] = _advice([_piece(effects=["health"])], [_card("cap", place="equipped"), donor, ember])["pieces"][0]["effects"]
+    advice = _advice([_piece(effects=["health"])], [_card("cap", place="equipped"), donor, ember])
 
-    assert (effect["isNow"], effect["wait"]) == (is_now, wait)
+    assert (advice["pieces"][0]["effects"][0]["isNow"], advice["cards"]["donor"]["note"]) == (is_now, note)
 
 
 def test_an_exalted_item_takes_no_enchantments():
@@ -130,7 +130,7 @@ def test_the_right_rarity_for_sale_beats_an_owned_copy_of_the_wrong_rarity():
     later = _card("late cap", catalogueId="item:cap", place="later")
 
     assert _advice([piece], [owned, later])["pieces"][0]["base"]["cardId"] == "cap"
-    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"word": "Buy", "detail": "For your build: helmet"}}
+    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"kind": "wear", "word": "Buy", "detail": "For your build: helmet", "note": "", "parts": []}}
 
 
 def test_two_pieces_never_share_one_item():
@@ -147,8 +147,8 @@ def test_shop_verdicts_say_buy_trade_or_wait():
         _card("plain ring", slot="ring", place="equipped"),
         _card("good ring", slot="ring", place="shop", effects=[_effect("health")]),
         _card("useless ring", slot="ring", place="shop"),
-        _card("bow", slot="bow", place="trade", affordable=True),
-        _card("shield", slot="shield", place="later"),
+        _card("bow", slot="bow", place="trade", affordable=True, merchant="Finley", price=[]),
+        _card("shield", slot="shield", place="later", merchant="Filmore", stockLevel=3, shopLevel=2),
     ]
 
     verdicts = _advice(pieces, cards)["cards"]
@@ -175,7 +175,7 @@ def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
 
     assert [gem["status"] for gem in needs["gems"]] == ["have", "missing"]
     assert [rune["status"] for rune in needs["runes"]] == ["missing", "have"]
-    assert needs["runes"][0]["note"] == "Stormbringer class, 100 points. You have 50"
+    assert needs["runes"][0]["note"] == "Stormbringer class rune, 100 points. You have 50."
     assert needs["base"]["note"] == "The build uses 2 gems, but this copy has 1 gem slot."
 
 
@@ -232,6 +232,12 @@ def test_class_progress_joins_the_game_and_the_save(tmp_path: Path):
 
     assert (frost["name"], frost["points"], frost["earned"]) == ("Frost Mage", 245, 895)
     assert frost["traits"][0]["name"] == "Glacial Echo"
+
+    client.post("/api/builds", json={"name": "Frost", "traits": [{"id": "1", "name": "Glacial Echo"}]})
+    set_known_value(connection, TRAIT_NAMES, {"frostmageReworkTraitGlacialEcho": "Veil of Rime"})
+    answer = client.get("/api/builds").json()
+
+    assert answer["classes"][0]["traits"][0]["name"] == answer["builds"][0]["traits"][0]["name"] == "Veil of Rime"
     assert [entry["unlocked"] for entry in (*frost["traits"], *frost["runes"])] == [True, False]
 
 

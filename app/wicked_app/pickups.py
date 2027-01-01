@@ -7,16 +7,13 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import urlencode
 
-from .highlights import highlight_reasons
+from .places import PICKUPS
 
 
 OWN_PLACES = {"equipped", "bag", "stash", "quest"}
-MOST_CARDS = 3
-MOST_ROWS = 6
+MOST_LINES = 4
 WAIT_FOR_GAME_SECONDS = 60
-SHOW_SECONDS = 8
-SHOW_SECONDS_PER_EXTRA_CARD = 3
-SHOW_SECONDS_PER_ROW = 1
+SHOW_SECONDS = 5
 
 
 class Pickups:
@@ -25,25 +22,21 @@ class Pickups:
     def __init__(self) -> None:
         self._seen: dict[str, float] | None = None
 
-    def find(
-        self, cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None, enabled: set[str]
-    ) -> tuple[list[str], list[str]]:
+    def find(self, cards: Iterable[dict[str, Any]], answers: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
         """The useful items, which have a reason that is on, and the other items. A stack that grew is new too, but gets no second card."""
-        cards = list(cards)
-        worn = [card for card in cards if card["place"] == "equipped"]
         owned = {card["key"]: card for card in cards if card["newAt"] is not None and card["place"] in OWN_PLACES}
         times = {key: card["newAt"] for key, card in owned.items()}
         if self._seen is None:
             self._seen = times
         new = [card for key, card in owned.items() if self._seen.get(key) != times[key]]
-        useful = [card["key"] for card in new if card["key"] not in self._seen and highlight_reasons(card, worn, advice, enabled)]
+        useful = [card["key"] for card in new if card["key"] not in self._seen and answers[card["key"]]["reasons"]]
         others = sorted((card for card in new if card["key"] not in useful), key=lambda card: card["slot"] is None)
         self._seen = {**self._seen, **times}
         return useful, [card["key"] for card in others]
 
 
 class PickupOverlay:
-    """Shows useful pickups on top of the game. Drawing takes seconds, so it has its own thread."""
+    """Shows a line for each new item on top of the game, when one of them is useful. Drawing takes seconds, so it has its own thread."""
 
     def __init__(self, *, find_pickups: Callable[[], tuple[list[str], list[str]]], address: str, work_dir: Path) -> None:
         self._find_pickups = find_pickups
@@ -95,10 +88,8 @@ class PickupOverlay:
             if self._is_stopped or time.monotonic() > end:
                 return
             time.sleep(0.5)
-        cards = useful[:MOST_CARDS]
-        rest = [*useful[MOST_CARDS:], *others]
-        rows = rest[:MOST_ROWS]
-        query = urlencode([("card", key) for key in cards] + [("row", key) for key in rows] + [("more", len(rest) - len(rows))])
-        seconds = SHOW_SECONDS + SHOW_SECONDS_PER_EXTRA_CARD * max(0, len(cards) - 1) + SHOW_SECONDS_PER_ROW * len(rows)
-        overlay.show_over_game(f"{self._address}/overlay?{query}", self._work_dir, seconds)
+        new = [*useful, *others]
+        lines = new[:MOST_LINES]
+        query = urlencode([("pickup", key) for key in lines] + [("more", len(new) - len(lines)), ("height", PICKUPS.height)])
+        overlay.show_over_game(f"{self._address}/overlay?{query}", self._work_dir, SHOW_SECONDS)
         self.error = ""

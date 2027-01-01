@@ -46,6 +46,46 @@ _Avoid_: Unlocked shop, available shop
 The shop that the game shows now, because you are trading with its merchant.
 _Avoid_: Open shop (a shop whose merchant you have talked to)
 
+**Details panel**:
+The part of the game screen with the name, the enchantments and the gems of the selected item.
+_Avoid_: Tooltip, item card (the card that the app shows)
+
 **Worth a look**:
 An item with at least one highlight reason that is on, such as a high roll or a higher item level than yours.
 _Avoid_: Recommended, good item
+
+## Advice
+
+**Answer**:
+What to do with one item, and why. Every page and every card over the game shows the same answer.
+_Avoid_: Verdict, recommendation
+
+**Mark**:
+The lines and the sign on the slot of an item that show its answer. In the details panel, brackets and the sign are at a wanted enchantment or gem. What the app is not sure about gets no mark.
+_Avoid_: Highlight, gold frame
+
+**Sign**:
+The small picture of an answer: a tick to wear, a plus for a part of your build, a flame for a donor, a gem to take out. It is in the mark and before the word.
+_Avoid_: Icon, badge
+
+**Wear**:
+The item is for your build as it is, for good or until you have the item that the build names.
+
+**Next step**:
+One of at most three things to do first for your build. What you can do now comes before what is one action away.
+_Avoid_: Task, quest
+
+**Source**:
+Where an item, gem or rune comes from in the game, such as a trade, a chest or a shop level. The app shows the best one that it knows for sure.
+_Avoid_: Drop location
+
+**Required level**:
+The level that you need to wear an item.
+_Avoid_: Item level (the level of the item itself)
+
+**Donor**:
+An item with an enchantment that your build wants on another item. Moving it destroys the donor.
+
+**Gem source**:
+An item with a gem in it that your build wants in another item. A common item survives when the gem comes out. Another item is destroyed.
+_Avoid_: Donor (that is for enchantments)

@@ -1,9 +1,8 @@
-import { activityLine, adviceFor, byRoll, rarityRank, slot } from "../card.js";
+import { activityLine, byRoll, isForBuild, rarityRank, slot } from "../card.js";
 import { el, plural } from "../dom.js";
 
-const isUseful = (card) => Boolean(adviceFor(card)) || card.effects.length > 0;
-const isWanted = (card) => (adviceFor(card) ? 1 : 0);
-const byUse = (left, right) => isWanted(right) - isWanted(left) || rarityRank(right) - rarityRank(left) || byRoll(left, right);
+const isUseful = (card) => isForBuild(card) || card.effects.length > 0;
+const byUse = (left, right) => isForBuild(right) - isForBuild(left) || rarityRank(right) - rarityRank(left) || byRoll(left, right);
 
 export function groupByActivity(cards) {
   return [...Map.groupBy(cards, (card) => card.activity.id).values()]
@@ -16,7 +15,7 @@ export function groupByActivity(cards) {
 }
 
 function byActivityUse(left, right) {
-  const wanted = (activity) => activity.useful.filter(isWanted).length;
+  const wanted = (activity) => activity.useful.filter(isForBuild).length;
   const best = (activity, value) => Math.max(-1, ...activity.useful.map(value));
   return (
     wanted(right) - wanted(left) ||

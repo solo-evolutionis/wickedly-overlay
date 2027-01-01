@@ -13,7 +13,7 @@ while ($picture = [Console]::In.ReadLine()) {
   $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   $stream.Dispose()
-  $lines = @($result.Lines | ForEach-Object { $box = ($_.Words | Select-Object -First 1).BoundingRect; ,@($_.Text, [int]$box.X, [int]$box.Y) })
+  $lines = @($result.Lines | ForEach-Object { $boxes = $_.Words | ForEach-Object { $_.BoundingRect }; $top = ($boxes | Measure-Object Top -Minimum).Minimum; $bottom = ($boxes | Measure-Object Bottom -Maximum).Maximum; ,@($_.Text, [int]@($boxes)[0].X, [int]$top, [int]($bottom - $top)) })
   [Console]::Out.WriteLine((ConvertTo-Json -Compress -InputObject $lines))
   [Console]::Out.Flush()
 }

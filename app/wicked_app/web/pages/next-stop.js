@@ -1,9 +1,10 @@
-import { adviceFor, byRoll, countText, itemRow, itemTile, panelHost, rarityRank, reasonsFor } from "../card.js";
+import { byRoll, countText, isForBuild, itemRow, itemTile, nextSteps, panelHost, rarityRank, reasonsFor } from "../card.js";
 import { el, markCurrent, plural, sideButton } from "../dom.js";
 import { isNew, store } from "../store.js";
 import { activeText, activitySections, groupByActivity } from "./bounties.js";
 
 const REWARDS = "Bounties and challenges";
+const SOLD = "Items you sold";
 const enchanted = (card) => card.effects.length > 0;
 const reasonRank = (card) => store.status.overlay.highlights.findIndex(({ option }) => option === `highlight-${reasonsFor(card)[0].name}`);
 
@@ -16,7 +17,7 @@ export function buildStops() {
   for (const card of store.items) {
     if (["shop", "trade", "later"].includes(card.place)) add(card.merchant ?? "Other shop", card, store.pictures[card.merchant] ?? null);
     if (card.activity) add(REWARDS, card, null);
-    if (card.place === "sold") add("Items you sold", card, null);
+    if (card.place === "sold") add(SOLD, card, null);
   }
   return [...stops.values()].map(describe).sort((left, right) => right.rank - left.rank || left.name.localeCompare(right.name));
 }
@@ -25,10 +26,10 @@ function describe(stop) {
   const at = (place) => stop.cards.filter((card) => card.place === place);
   const trades = at("trade").sort(byRoll);
   const stock = stop.cards.filter((card) => ["shop", "reward", "sold"].includes(card.place));
-  const isHighlighted = (card) => !adviceFor(card) && ["shop", "trade"].includes(card.place) && reasonsFor(card).length > 0;
-  const rest = (cards) => cards.filter((card) => !adviceFor(card) && !isHighlighted(card));
+  const isHighlighted = (card) => !isForBuild(card) && ["shop", "trade"].includes(card.place) && reasonsFor(card).length > 0;
+  const rest = (cards) => cards.filter((card) => !isForBuild(card) && !isHighlighted(card));
   const groups = {
-    wanted: [...trades, ...stock].filter(adviceFor),
+    wanted: [...trades, ...stock].filter(isForBuild),
     highlighted: [...trades, ...stock].filter(isHighlighted).sort((left, right) => reasonRank(left) - reasonRank(right) || byRoll(left, right)),
     payable: rest(trades).filter((card) => card.affordable).sort((left, right) => rarityRank(right) - rarityRank(left) || right.gear - left.gear),
     special: rest(stock).filter(enchanted).sort(byRoll),
@@ -37,7 +38,7 @@ function describe(stop) {
     later: at("later").sort((left, right) => left.stockLevel - right.stockLevel || right.effects.length - left.effects.length || left.name.localeCompare(right.name)),
   };
   const activities = groupByActivity(stop.cards.filter((card) => card.activity));
-  const isShop = ![REWARDS, "Items you sold"].includes(stop.name);
+  const isShop = ![REWARDS, SOLD].includes(stop.name);
   const count = groups.wanted.length || groups.highlighted.length + groups.payable.length + (isShop ? groups.special.length : 0);
   const parts = [
     groups.wanted.length && `${groups.wanted.length} for your build`,
@@ -65,10 +66,10 @@ export function sharedPrice(cards) {
 function headline(stop) {
   const { wanted, highlighted, payable, special, plain } = stop.groups;
   if (stop.name === REWARDS) return wanted.length ? `${REWARDS} can give you ${plural(wanted.length, "item")} for your build` : "What bounties and challenges can give you";
+  if (stop.name === SOLD) return wanted.length ? `You can buy back ${plural(wanted.length, "item")} for your build` : "You can buy these back";
   if (wanted.length) return `${stop.name} has ${plural(wanted.length, "item")} for your build`;
   if (highlighted.length) return `${stop.name} has ${plural(highlighted.length, "item")} worth a look`;
   if (payable.length) return `${stop.name} has ${plural(payable.length, "trade")} you can pay for`;
-  if (stop.name === "Items you sold") return "You can buy these back";
   if (special.length) return `${stop.name} sells ${plural(special.length, "enchanted item")}`;
   return plain.length ? `${stop.name} has nothing special now` : `${stop.name} has nothing for you yet`;
 }
@@ -114,6 +115,7 @@ export function renderNextStop(main, wantedName) {
     work.replaceChildren(
       el("h1", {}, isNothingForBuild ? "No shop or reward has anything for your build now" : headline(stop)),
       lead && el("p", { class: "lead" }, lead),
+      ...(advice && !isChoice ? nextSteps(advice, panel.showCard) : []),
       ...(hasActivities ? activitySections(stop.activities, rows) : shopSections(stop)),
     );
     work.scrollTop = 0;
