@@ -122,7 +122,7 @@ function partRow(need, next, panel) {
     note && el("p", { class: "group-note" }, note),
     card && !isItself ? itemRow(card, panel.showCard) : null,
     need.others?.length
-      ? el("details", { class: "later" }, el("summary", {}, plural(need.others.length, "other donor")), el("div", { class: "rows" }, need.others.map((id) => itemRow(cardOf(id), panel.showCard))))
+      ? el("details", { class: "later" }, el("summary", {}, plural(need.others.length, "other donor")), el("div", { class: "rows" }, need.others.map(cardOf).filter(Boolean).map((card) => itemRow(card, panel.showCard))))
       : null,
   );
 }
