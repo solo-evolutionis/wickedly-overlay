@@ -17,7 +17,7 @@ from .database import (
     show_numbers_as_x,
 )
 from .equipment import slot_of
-from .game_rules import REQUIRED_LEVEL, value_at_level
+from .game_rules import REQUIRED_LEVEL, asset_guid, value_at_level
 from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
 from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
@@ -44,6 +44,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
         connection.execute("select catalogue_id, item_type from catalogue_items where record_type in ('item', 'rune')")
     )
     limits, names, activities = _enchantment_limits(connection), _gem_and_rune_names(connection), known_activities(connection)
+    gem_effects = _gem_effects(connection)
     held = Counter()
     copies = Counter()
     for item in items:
@@ -54,7 +55,7 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
     level_curve, hero_level = known_value(connection, REQUIRED_LEVEL), known_value(connection, HERO_LEVEL)
     cards = []
     for item in items:
-        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities)
+        card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities, gem_effects)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
@@ -74,6 +75,7 @@ def item_card(
     limits: dict[str, dict[str, Any]] | None = None,
     names: dict[str, str] | None = None,
     activities: dict[str, dict[str, str | None]] | None = None,
+    gem_effects: dict[str, str] | None = None,
 ) -> dict[str, object]:
     raw = item.get("raw_fields") or {}
     modifiers = item.get("modifier_rolls") or []
@@ -108,6 +110,7 @@ def item_card(
         "potential": raw.get("potential") or 0,
         "gemSlots": gem_slots,
         "gems": [(names or {}).get(guid, "Unknown gem") for guid in raw.get("gems") or []],
+        "gemEffects": [(gem_effects or {}).get(guid) for guid in raw.get("gems") or []],  # None when the app does not know it
         "runes": [(names or {}).get(guid, "Unknown rune") for guid in raw.get("runes") or []],
         "rerolls": raw.get("reRollCount") or 0,
         "roll": max(rolls, default=None),
@@ -203,6 +206,15 @@ def _gem_and_rune_names(connection: sqlite3.Connection) -> dict[str, str]:
         for row in rows
         for identifier in json.loads(row["raw_identifiers"])
         if identifier.startswith("assetGuid:")
+    }
+
+
+def _gem_effects(connection: sqlite3.Connection) -> dict[str, str]:
+    rows = connection.execute("select raw_identifiers, modifier_data from catalogue_items where category_slug = 'gems'")
+    return {
+        str(asset_guid(json.loads(row["raw_identifiers"]))): show_numbers_as_x(text)
+        for row in rows
+        if (text := json.loads(row["modifier_data"]).get("effectText"))
     }
 
 

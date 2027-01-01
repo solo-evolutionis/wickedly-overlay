@@ -5,7 +5,7 @@ from functools import partial
 import pytest
 
 from app.wicked_app.key_lists import KeyList, ListSteps, build_list_content, shop_list_content
-from app.wicked_app.places import LIST_SECONDS, PlaceOwners
+from app.wicked_app.places import CARD, LIST_SECONDS, LISTS, PlaceOwners
 
 
 def _trade(name: str, held: int, count: int = 3) -> dict[str, object]:
@@ -192,9 +192,9 @@ def test_an_open_list_moves_to_the_right_in_a_shop_and_closes_by_itself_in_the_w
     def wait(_seconds):
         moments.append(None)
         if len(moments) == 2:
-            owners.set_shop(True)
+            owners.set_lists_place(CARD)
         if len(moments) == 3:
-            owners.set_shop(False)
+            owners.set_lists_place(LISTS)
         if len(moments) == 4:
             clock[0] += LIST_SECONDS
         if len(moments) == 5:

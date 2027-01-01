@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from .equipment import HAVE, tier
+from .equipment import HAVE, SHOP_PLACES, tier
 from .rolls import HIGH, LEVEL_BEST, PERFECT, count_words, top_word
 
 
@@ -35,7 +35,7 @@ def item_answers(cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None,
 def item_answer(
     card: dict[str, Any], worn: Iterable[dict[str, Any]], wanted: dict[str, Any] | None, enabled: set[str], has_build: bool
 ) -> dict[str, Any]:
-    """The kind is wear, part, donor, gem, look or None. A switch takes a reason away, but not the advice of the build."""
+    """The kind is wear, part, donor, gem, look or None. The parts are the enchantments and gems of the item that the build wants. A switch takes a reason away, but not the advice of the build."""
     reasons = highlight_reasons(card, worn, wanted, enabled & BUILD_REASONS if card["place"] == "later" else enabled)
     note = wanted["note"] if wanted else ""
     if wanted and wanted["kind"]:
@@ -47,7 +47,8 @@ def item_answer(
     else:
         kind = None
         word, detail = _word_without_reason(card, has_build and not note)
-    return {"kind": kind, "word": word, "detail": detail, "note": note, "reasons": reasons}
+    parts = [part for part in wanted["parts"] if REASON_OF_KIND[part["kind"]] in enabled] if wanted else []
+    return {"kind": kind, "word": word, "detail": detail, "note": note, "reasons": reasons, "parts": parts}
 
 
 def is_for_build(answer: dict[str, Any]) -> bool:
@@ -56,8 +57,10 @@ def is_for_build(answer: dict[str, Any]) -> bool:
 
 
 def mark_over_game(card: dict[str, Any], answer: dict[str, Any]) -> str | None:
-    """The mark on the slot of this item. "Worth a look" is for shops only, or the bag fills with gold lines."""
-    is_shown = is_for_build(answer) if card["place"] == "bag" else bool(answer["reasons"])
+    """The mark on the slot of this item. "Worth a look" is for the stock of a shop only, or the bag fills with gold lines."""
+    if card["place"] == "equipped":
+        return None
+    is_shown = bool(answer["reasons"]) if card["place"] in SHOP_PLACES else is_for_build(answer)
     return answer["kind"] if is_shown else None
 
 

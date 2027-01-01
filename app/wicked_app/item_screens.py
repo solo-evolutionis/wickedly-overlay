@@ -13,6 +13,8 @@ from typing import Any, Callable, Iterable, NamedTuple
 from PIL import Image, ImageStat
 
 from .game_ui import PLACE_IN_CANVAS
+from .item_card import Line
+from .places import CARD, Area, Place
 
 
 # Everything on the screen of the game, in pixels of a picture of 2000 x 1125.
@@ -26,6 +28,8 @@ PICTURE_MIDDLE = (40.2, 41.3)  # of an item picture, from the left top of its sl
 CANVAS_SIZE = 96  # a picture in the game files, with the clear part around it
 ITEM_SIZE = 84  # the part of it that no other item covers
 GRID_MARGIN = 10
+PANEL_SIZE = (447, 815)  # as wide as the details panel of every item, and down to the buttons
+PANEL_TOP = 215
 
 CANVAS_PIXELS = 512  # of nearly every picture in the game files
 SMALL = 21  # small pictures are enough to tell items apart, and fast
@@ -36,11 +40,11 @@ LEAST_AROUND = 8  # so many points must be clear to see the colour behind an ite
 SAME_ITEM = 0.82
 SAME_SHOP = 0.6
 SHOP_LEAD = 0.1  # how much better the shop must fit than the next one
+LEAST_KNOWN = 0.5
 LEAST_ITEMS = 2  # enough to know a shop whose other items were just sold
-SAME_BUTTON = 0.8  # the text reader can miss a letter
+SAME_BUTTON = 0.85  # the text reader can miss a letter, but "equip" is not "unequip"
 SAME_TAB = 0.7
 
-Area = tuple[int, int, int, int]
 Card = dict[str, Any]
 Icon = tuple[Callable[[bytes], tuple[int, ...]], list[float], float, list[int]]
 
@@ -60,10 +64,12 @@ class ItemGrid(NamedTuple):
 
 
 class ScreenLayout(NamedTuple):
-    """One screen of the game that shows items. Its button is in the line at the bottom left, and on no other screen."""
+    """One screen of the game that shows items. One of its buttons is in the line at the bottom left, and on no other screen."""
 
-    button: str
+    buttons: tuple[str, ...]
     grids: tuple[ItemGrid, ...]
+    panel_left: int
+    lists_at: Place | None  # where F7 and F8 cover no slot and no panel
 
     def area(self) -> Area:
         """The part of the screen with all its items."""
@@ -76,11 +82,17 @@ class ScreenLayout(NamedTuple):
             round(max(tops)) + SLOT[1] + GRID_MARGIN,
         )
 
+    def panel(self) -> Area:
+        return self.panel_left, PANEL_TOP, self.panel_left + PANEL_SIZE[0], PANEL_TOP + PANEL_SIZE[1]
 
-STOCK, BAG = "stock", "bag"
-SHOP = ScreenLayout("buyback", (ItemGrid(STOCK, 596.2, 216.5, 5, 7), ItemGrid(BAG, 101.5, 218.5, 5, 7)))  # the button opens the other tab
-BUYBACK = ScreenLayout("stock", ())
-LAYOUTS = (SHOP, BUYBACK)
+
+STOCK, BAG, SOLD, STASH = "stock", "bag", "sold", "stash"  # the last three are also the place of their cards
+OWN_BAG = ItemGrid(BAG, 101.5, 218.5, 5, 7)
+SHOP = ScreenLayout(("buyback",), (ItemGrid(STOCK, 596.2, 216.5, 5, 7), OWN_BAG), 1060, CARD)  # the button opens the other tab
+BUYBACK = ScreenLayout(("stock",), (ItemGrid(SOLD, 596.2, 216.5, 5, 7), OWN_BAG), 1060, CARD)
+INVENTORY = ScreenLayout(("unequip",), (OWN_BAG._replace(top=217.5),), 558, CARD)
+CHEST = ScreenLayout(("transfer", "deposit"), (ItemGrid(STASH, 1462.7, 219.7, 5, 8), OWN_BAG), 933, None)
+LAYOUTS = (SHOP, BUYBACK, INVENTORY, CHEST)
 BAG_TABS = ("equipment", "other")  # the other tabs were never seen
 
 
@@ -105,13 +117,13 @@ def text_picture(bag_tab: Image.Image, buttons: Image.Image) -> Image.Image:
     return joined
 
 
-def read_layout(lines: Iterable[tuple[str, int, int]]) -> tuple[ScreenLayout | None, str | None]:
+def read_layout(lines: Iterable[Line]) -> tuple[ScreenLayout | None, str | None]:
     """The open screen and the open tab of the bag, from the lines in the text picture. None for what the app does not know."""
     border = (BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM
-    lines = [(text.casefold(), top) for text, _left, top in lines]
+    lines = [(text.casefold(), top) for text, _left, top, _height in lines]
     buttons = re.findall(r"[a-z]+", " ".join(text for text, top in lines if top >= border))
     tab = re.sub(r"[^a-z]", "", "".join(text for text, top in lines if top < border).replace("0", "o"))
-    layout = next((layout for layout in LAYOUTS if get_close_matches(layout.button, buttons, 1, SAME_BUTTON)), None)
+    layout = next((layout for layout in LAYOUTS if any(get_close_matches(button, buttons, 1, SAME_BUTTON) for button in layout.buttons)), None)
     return layout, next(iter(get_close_matches(tab, BAG_TABS, 1, SAME_TAB)), None)
 
 
@@ -160,7 +172,10 @@ class SeenGrid:
         return {merchant: sum(best[image] for image in sold) / len(sold) for merchant, sold in images.items()}
 
     def items(self, cards: Iterable[Card]) -> dict[int, list[Card]]:
-        """The cards that each place can be. Items that look the same share their places. A place that is not sure is left out."""
+        """The cards that each place can be. Items that look the same share their places. A place that is not sure is left out.
+
+        Items stand next to each other from the first place. When few of them are known, the grid is scrolled, and what looks known is chance.
+        """
         by_image: dict[str, list[Card]] = {}
         for card in cards:
             if card["image"]:
@@ -172,7 +187,8 @@ class SeenGrid:
         found: dict[int, list[Card]] = {}
         for images, same_places in places.items():
             found |= self._with_their_colour(same_places, [card for image in images for card in by_image[image]])
-        return dict(sorted(found.items()))
+        is_known = bool(found) and len(found) >= (max(found) + 1) * LEAST_KNOWN
+        return dict(sorted(found.items())) if is_known else {}
 
     def _with_their_colour(self, places: list[int], cards: list[Card]) -> dict[int, list[Card]]:
         """The blue behind a magical item tells it from its twin. A blue world can do the same, so the numbers must be right too."""

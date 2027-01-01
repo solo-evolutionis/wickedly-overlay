@@ -47,7 +47,7 @@ def test_a_list_and_the_card_share_the_screen_in_the_world_and_one_place_in_a_sh
     owners.open("item", CARD)
     assert (owners.is_open("shops"), owners.is_open("item")) == (True, True)
 
-    owners.set_shop(True)
+    owners.set_lists_place(CARD)
     assert (owners.is_open("shops"), owners.is_open("item")) == (False, True)
     owners.open("build", LISTS)
     assert (owners.is_open("build"), owners.is_open("item")) == (True, False)
@@ -57,7 +57,7 @@ def test_a_list_and_the_card_share_the_screen_in_the_world_and_one_place_in_a_sh
 def test_a_key_takes_the_place_from_what_comes_by_itself_and_gives_it_back(owners):
     owners.open("shops", LISTS)
     assert not owners.is_taken(CARD)
-    owners.set_shop(True)
+    owners.set_lists_place(CARD)
     assert owners.is_taken(CARD)
     owners.toggle("shops", LISTS)
     assert not owners.is_taken(CARD)
@@ -71,11 +71,24 @@ def test_a_list_closes_after_its_time_in_the_world_but_not_in_a_shop(owners, clo
 
     owners.open("shops", LISTS)
     assert is_open_after(LIST_SECONDS - 1)
-    owners.set_shop(True)
+    owners.set_lists_place(CARD)
     assert is_open_after(LIST_SECONDS * 10)
-    owners.set_shop(False)
+    owners.set_lists_place(LISTS)
     assert is_open_after(LIST_SECONDS - 1)
     assert not is_open_after(1)
+
+
+def test_a_screen_without_room_closes_the_list_and_keeps_it_closed(owners):
+    owners.open("shops", LISTS)
+    owners.open("item", CARD)
+    owners.set_lists_place(None)
+    assert (owners.is_open("shops"), owners.is_open("item"), owners.place_now(LISTS)) == (False, True, None)
+
+    owners.toggle("shops", LISTS)
+    assert (owners.is_open("shops"), owners.is_open("item")) == (False, True)
+    owners.set_lists_place(LISTS)
+    owners.toggle("shops", LISTS)
+    assert owners.is_open("shops")
 
 
 def test_a_change_is_told_once(owners):

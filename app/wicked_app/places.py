@@ -25,7 +25,7 @@ class Place(NamedTuple):
 
 
 LISTS = Place("left", 250, 800)
-CARD = Place("right", 230, 820)  # in a shop the lists come here too, because your bag is at the left
+CARD = Place("right", 230, 820)  # in a shop and in the inventory the lists come here too, because your bag is at the left
 PICKUPS = Place("right", 840, 1040, "up")
 
 
@@ -52,7 +52,7 @@ class PlaceOwners:
         self._now = now
         self._lock = threading.Lock()  # every list and card looks from its own thread
         self._homes: dict[Hashable, Place] = {}  # the newest last
-        self._is_in_shop = False
+        self._lists_at: Place | None = LISTS
         self._list_since = 0.0
         self.tell_change: Callable[[], None] = lambda: None
 
@@ -67,12 +67,15 @@ class PlaceOwners:
         with self._lock:
             return any(self._place_now(home) == place for home in self._homes.values())
 
-    def place_now(self, home: Place) -> Place:
+    def place_now(self, home: Place) -> Place | None:
+        """None when the screen of the game has no room for it."""
         with self._lock:
             return self._place_now(home)
 
     def open(self, owner: Hashable, home: Place) -> None:
         with self._lock:
+            if self._place_now(home) is None:
+                return
             self._homes.pop(owner, None)
             self._homes[owner] = home
             self._keep_one_per_place()
@@ -93,21 +96,22 @@ class PlaceOwners:
             self.open(owner, home)
 
     def close_old_list(self, owner: Hashable) -> None:
-        """In a shop a list stays open. Its time starts again when you leave the shop."""
-        if not self._is_in_shop and self._now() - self._list_since >= LIST_SECONDS:
+        """In a shop and in the inventory a list stays open. Its time starts again when you leave them."""
+        if self._lists_at == LISTS and self._now() - self._list_since >= LIST_SECONDS:
             self.close(owner)
 
-    def set_shop(self, is_in_shop: bool) -> None:
+    def set_lists_place(self, place: Place | None) -> None:
+        """Where the open screen of the game leaves room for a list. None closes the list."""
         with self._lock:
-            if is_in_shop == self._is_in_shop:
+            if place == self._lists_at:
                 return
-            self._is_in_shop = is_in_shop
+            self._lists_at = place
             self._list_since = self._now()
             self._keep_one_per_place()
 
-    def _place_now(self, home: Place) -> Place:
-        return CARD if self._is_in_shop else home
+    def _place_now(self, home: Place) -> Place | None:
+        return self._lists_at if home == LISTS else home
 
     def _keep_one_per_place(self) -> None:
-        newest = {self._place_now(home): owner for owner, home in self._homes.items()}
-        self._homes = {owner: home for owner, home in self._homes.items() if newest[self._place_now(home)] == owner}
+        newest = {place: owner for owner, home in self._homes.items() if (place := self._place_now(home))}
+        self._homes = {owner: home for owner, home in self._homes.items() if newest.get(self._place_now(home)) == owner}

@@ -117,7 +117,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=8, help="how long the card stays without --measure")
     parser.add_argument("--measure", action="store_true", help="measure the frame rate with and without the card")
     parser.add_argument("--draw", action="store_true", help="also draw the card again and again while it is shown, with --measure")
-    parser.add_argument("--shop", action="store_true", help="switch the marks in the shop and the bag on and off instead of showing a card, with --measure")
+    parser.add_argument("--shop", action="store_true", help="switch the marks on items on and off instead of showing a card, with --measure")
     arguments = parser.parse_args()
     game = find_game()
     if game is None:

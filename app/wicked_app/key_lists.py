@@ -166,8 +166,9 @@ class KeyList:
             self._key_error = self._taken_message if key.is_taken else ""
             self.follow_key(key.was_pressed(), is_in_game)
             try:
-                if is_in_game and (picture := self._picture) is not None:  # loaded before the player asks, so the key only has to show it
-                    corner = place_on_screen(self._owners.place_now(LISTS), overlay.window_rect(overlay.find_game()), picture.size)
+                picture, place = self._picture, self._owners.place_now(LISTS)
+                if is_in_game and picture and place:  # loaded before the player asks, so the key only has to show it
+                    corner = place_on_screen(place, overlay.window_rect(overlay.find_game()), picture.size)
                     if picture is not loaded or corner != loaded_at:
                         window = window or overlay.OverlayWindow()
                         window.prepare(picture, *corner)

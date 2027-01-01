@@ -130,7 +130,7 @@ def test_the_right_rarity_for_sale_beats_an_owned_copy_of_the_wrong_rarity():
     later = _card("late cap", catalogueId="item:cap", place="later")
 
     assert _advice([piece], [owned, later])["pieces"][0]["base"]["cardId"] == "cap"
-    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"kind": "wear", "word": "Buy", "detail": "For your build: helmet", "note": ""}}
+    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"kind": "wear", "word": "Buy", "detail": "For your build: helmet", "note": "", "parts": []}}
 
 
 def test_two_pieces_never_share_one_item():

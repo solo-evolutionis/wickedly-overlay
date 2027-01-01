@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.wicked_app.item_card import ItemCard, ScreenReader, find_item, last_pickup
-from app.wicked_app.places import LISTS, PlaceOwners
+from app.wicked_app.places import CARD, LISTS, PlaceOwners
 
 
 def _card(key: str, name: str, *effects: str, **changes) -> dict[str, object]:
@@ -13,7 +13,7 @@ def _card(key: str, name: str, *effects: str, **changes) -> dict[str, object]:
 
 
 def _found(lines, cards, pointer=(0, 0)) -> str | None:
-    found = find_item([line if isinstance(line, tuple) else (line, 0, 0) for line in lines], cards, pointer)
+    found = find_item([line if isinstance(line, tuple) else (line, 0, 0, 20) for line in lines], cards, pointer)
     return found and found["key"]
 
 
@@ -52,7 +52,7 @@ def test_the_worn_item_loses_from_the_item_that_you_look_at():
 def test_the_nearest_name_wins_when_nothing_else_helps():
     cards = [_card("left", "Breeches"), _card("right", "Leather Cap")]
 
-    assert _found([("Breeches", 10, 10), ("Leather Cap", 900, 10)], cards, pointer=(880, 30)) == "right"
+    assert _found([("Breeches", 10, 10, 20), ("Leather Cap", 900, 10, 20)], cards, pointer=(880, 30)) == "right"
 
 
 def test_the_last_pickup_is_enchanted_gear_of_yours():
@@ -68,7 +68,7 @@ def test_the_open_card_follows_the_item_and_draws_each_item_once(tmp_path, monke
     cards = [HAT, _card("new", "Breeches", "x", newAt=2.0)]
     item_card = ItemCard(read_cards=lambda: cards, read_answers=dict, reader=ScreenReader(), owners=PlaceOwners(), is_on=True, address="", work_dir=tmp_path)
     screen, drawn = [], []
-    monkeypatch.setattr(item_card._reader, "read", lambda picture: [(text, 0, 0) for text in screen])
+    monkeypatch.setattr(item_card._reader, "read", lambda picture: [(text, 0, 0, 20) for text in screen])
     overlay = SimpleNamespace(
         take_picture=lambda area: Image.new("RGB", (16, 9)),
         pointer_place=lambda: (0, 0),
@@ -125,7 +125,7 @@ def test_f9_opens_the_card_at_the_right_and_a_list_in_a_shop_closes_it(tmp_path,
 
     moments, shown = [], []
     owners = PlaceOwners()
-    owners.set_shop(True)
+    owners.set_lists_place(CARD)
     item_card = ItemCard(read_cards=lambda: [HAT], read_answers=dict, reader=SimpleNamespace(read=lambda picture: [], close=lambda: None), owners=owners, is_on=True, address="", work_dir=tmp_path)
     presses = iter([True, False, False, False, False])  # the second answer is for an impatient press
 
@@ -158,8 +158,8 @@ def test_windows_reads_a_name_from_a_picture():
     ImageDraw.Draw(image).text((300, 60), "Dark Leather Breeches", font=ImageFont.truetype("arial.ttf", 40), fill="#8fc0ee")
     reader = ScreenReader()
     try:
-        [(text, left, _top)] = reader.read(image)
-        assert (text, 280 < left < 320) == ("Dark Leather Breeches", True)
+        [(text, left, top, height)] = reader.read(image)
+        assert (text, 280 < left < 320, 55 < top < 80, 20 < height < 45) == ("Dark Leather Breeches", True, True, True)
         assert len(reader.read(image)) == 1
     finally:
         reader.close()

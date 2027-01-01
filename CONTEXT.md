@@ -46,6 +46,10 @@ _Avoid_: Unlocked shop, available shop
 The shop that the game shows now, because you are trading with its merchant.
 _Avoid_: Open shop (a shop whose merchant you have talked to)
 
+**Details panel**:
+The part of the game screen with the name, the enchantments and the gems of the selected item.
+_Avoid_: Tooltip, item card (the card that the app shows)
+
 **Worth a look**:
 An item with at least one highlight reason that is on, such as a high roll or a higher item level than yours.
 _Avoid_: Recommended, good item
@@ -57,7 +61,7 @@ What to do with one item, and why. Every page and every card over the game shows
 _Avoid_: Verdict, recommendation
 
 **Mark**:
-The lines and the sign on the slot of an item that show its answer. An item that the app is not sure about gets no mark.
+The lines and the sign on the slot of an item that show its answer. In the details panel, brackets and the sign are at a wanted enchantment or gem. What the app is not sure about gets no mark.
 _Avoid_: Highlight, gold frame
 
 **Sign**:

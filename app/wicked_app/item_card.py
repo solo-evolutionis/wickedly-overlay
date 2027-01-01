@@ -26,7 +26,7 @@ READ_HEIGHT = 1440  # enough for the text, and faster than a 4K picture
 READ_TIMEOUT_SECONDS = 10
 SAME_NAME = 0.88  # the text reader can miss a letter
 SHORTEST_NAME_IN_A_LINE = 6
-Line = tuple[str, int, int]  # text, left, top
+Line = tuple[str, int, int, int]  # text, left, top, height
 
 
 def find_item(lines: list[Line], cards: Iterable[dict[str, Any]], pointer: tuple[int, int]) -> dict[str, Any] | None:
@@ -38,20 +38,20 @@ def find_item(lines: list[Line], cards: Iterable[dict[str, Any]], pointer: tuple
     by_name: dict[str, list[dict[str, Any]]] = {}
     for card in cards:
         if _can_be_shown(card):
-            by_name.setdefault(_plain(card["name"]), []).append(card)
-    screen = " ".join(_plain(text) for text, _left, _top in lines)
+            by_name.setdefault(plain_text(card["name"]), []).append(card)
+    screen = " ".join(plain_text(text) for text, *_place in lines)
     words, numbers = _without_numbers(screen), set(re.findall(r"\d+", screen))
 
     def fit(match: tuple[dict[str, Any], int, int]) -> tuple[float, bool, float]:
         card, left, top = match
         shown = 0.0
         for effect in card["effects"]:
-            text = _plain(effect["text"])
+            text = plain_text(effect["text"])
             if _without_numbers(text) in words:
                 shown += 1 + 0.5 * (set(re.findall(r"\d+", text)) <= numbers)
         return shown, card["place"] != "equipped", -((left - pointer[0]) ** 2 + (top - pointer[1]) ** 2)
 
-    matches = [(card, left, top) for text, left, top in lines if (name := _name_in(_plain(text), by_name)) for card in by_name[name]]
+    matches = [(card, left, top) for text, left, top, _height in lines if (name := _name_in(plain_text(text), by_name)) for card in by_name[name]]
     return max(matches, key=fit)[0] if matches else None
 
 
@@ -64,7 +64,7 @@ def last_pickup(cards: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     return max(new, key=lambda card: card["newAt"], default=None)
 
 
-def _plain(text: str) -> str:
+def plain_text(text: str) -> str:
     return " ".join(re.sub(r"[^\w\s]", "", text.casefold()).split())
 
 

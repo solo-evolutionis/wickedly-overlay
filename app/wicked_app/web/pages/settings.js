@@ -7,7 +7,7 @@ const OVERLAY_PARTS = [
   { part: "buildList", option: "build-list", key: "F8", name: "Build list", shows: "What your active build still needs, and what you can get now." },
   { part: "itemCard", option: "item-card", key: "F9", name: "Item card", shows: "The item whose details are open in the game. It follows you to the next item." },
   { part: "pickupCards", option: "pickup-cards", name: "Pickup cards", shows: "One line for each new item, for five seconds, when one of them is useful." },
-  { part: "shopHighlights", option: "shop-highlights", name: "Marks in the shop and your bag", shows: "What to buy, wear or use for your build, on the items where you trade and in your bag next to them. Needs a 16:9 screen." },
+  { part: "shopHighlights", option: "shop-highlights", name: "Marks on items", shows: "What to buy, wear or use for your build, on the items in a shop, Buyback, your bag and a chest. In the details of an item, they are at the enchantments and gems that you want. Needs a 16:9 screen and the game in English." },
 ];
 
 const when = (seconds) => new Date(seconds * 1000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
@@ -157,8 +157,8 @@ export function renderSettings(main) {
             el("thead", {}, el("tr", {}, ["Key", "What it shows", "On"].map((title) => el("th", { scope: "col" }, title)))),
             el("tbody", {}, OVERLAY_PARTS.map(partRow)),
           ),
-          el("p", { class: "group-note" }, "Press the key again to close. F7 and F8 share one place, so one closes the other. They close by themselves after 30 seconds, but not in a shop. Both sticks of a controller open the shops, then the build, and then close. The app follows your save, so a change can come half a minute late."),
-          el("p", { class: "group-note" }, "F9, an open list and the marks in the shop read pictures of the game window. The app does not save them."),
+          el("p", { class: "group-note" }, "Press the key again to close. F7 and F8 share one place, so one closes the other. They close by themselves after 30 seconds, but not in a shop or in your inventory. In a chest there is no room for them. Both sticks of a controller open the shops, then the build, and then close. The app follows your save, so a change can come half a minute late."),
+          el("p", { class: "group-note" }, "F9, an open list and the marks read pictures of the game window. The app does not save them."),
           button("Show an example", "Starting", async () => {
             await post("/api/overlay/example");
             return "Go to the game within a minute. The example appears at the bottom right.";

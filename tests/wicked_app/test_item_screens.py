@@ -6,17 +6,22 @@ from PIL import Image, ImageDraw
 from PIL.PngImagePlugin import PngInfo
 
 from app.wicked_app.game_ui import PLACE_IN_CANVAS
-from app.wicked_app.shop_on_screen import (
+from app.wicked_app.item_screens import (
     BAG,
     BAG_TAB,
     BUTTONS,
     BUYBACK,
     CANVAS_SIZE,
+    CHEST,
+    INVENTORY,
+    LAYOUTS,
     PICTURE_MIDDLE,
     READ_ZOOM,
     SHAPE,
     SHOP,
     SLOT,
+    SOLD,
+    STASH,
     STOCK,
     SeenGrid,
     part_of_screen,
@@ -24,9 +29,10 @@ from app.wicked_app.shop_on_screen import (
     sure_marks,
     text_picture,
 )
+from app.wicked_app.places import CARD, place_on_screen
 
 
-SOLD = {"Anna": ["axe", "bow", "cap", "dagger"], "Bert": ["egg", "flask", "gem", "cap"]}
+SELLS = {"Anna": ["axe", "bow", "cap", "dagger"], "Bert": ["egg", "flask", "gem", "cap"]}
 
 
 AREA = SHOP.area()
@@ -42,7 +48,7 @@ def _slot(place, grid=STOCK_GRID) -> tuple[int, int, int, int]:
 
 @pytest.fixture
 def assets(tmp_path):
-    for number, name in enumerate(sorted({name for names in SOLD.values() for name in names})):
+    for number, name in enumerate(sorted({name for names in SELLS.values() for name in names})):
         chance = random.Random(number)
         picture = Image.new("RGBA", (420, 420))
         draw = ImageDraw.Draw(picture)
@@ -57,7 +63,7 @@ def assets(tmp_path):
 
 
 def _cards() -> list[dict[str, object]]:
-    return [{"key": f"{merchant}-{name}", "merchant": merchant, "image": f"{name}.png", "rarity": "common"} for merchant, names in SOLD.items() for name in names]
+    return [{"key": f"{merchant}-{name}", "merchant": merchant, "image": f"{name}.png", "rarity": "common"} for merchant, names in SELLS.items() for name in names]
 
 
 def _shop(assets, names, scale=1.0, magical=(), grid=STOCK_GRID) -> Image.Image:
@@ -123,7 +129,7 @@ def test_two_shops_that_sell_the_same_give_no_merchant(assets):
 
 @pytest.mark.parametrize("left", [["axe", "bow"], ["dagger", "cap"], ["egg", "gem"]])
 def test_a_shop_is_known_after_you_buy_half_of_it(assets, left):
-    assert _seen(_shop(assets, left), assets).merchant(_cards()) == ("Anna" if left[0] in SOLD["Anna"] else "Bert")
+    assert _seen(_shop(assets, left), assets).merchant(_cards()) == ("Anna" if left[0] in SELLS["Anna"] else "Bert")
 
 
 def test_one_item_is_not_enough_to_know_a_shop(assets):
@@ -146,7 +152,7 @@ def test_an_item_that_was_just_sold_is_nowhere(assets):
 def test_a_card_without_a_picture_file_is_left_out(assets):
     cards = [*_cards(), {"key": "new", "merchant": "Anna", "image": "missing.png", "rarity": "common"}, {"key": "none", "merchant": "Anna", "image": None, "rarity": "common"}]
 
-    assert _seen(_shop(assets, SOLD["Anna"]), assets).merchant(cards) == "Anna"
+    assert _seen(_shop(assets, SELLS["Anna"]), assets).merchant(cards) == "Anna"
 
 
 def test_an_item_with_another_place_in_its_canvas_is_not_found(assets):
@@ -160,6 +166,14 @@ def test_the_bag_is_a_grid_like_the_stock(assets):
     found = _seen(_shop(assets, ["bow", "cap"], 1.92, grid=BAG_GRID), assets, BAG_GRID).items(_cards()[:4])
 
     assert _keys(found) == {0: ["Anna-bow"], 1: ["Anna-cap"]}
+
+
+def test_a_scrolled_grid_with_one_look_alike_gives_nothing(assets):
+    cards = [card for card in _cards() if card["key"] == "Anna-bow"]
+    picture = _shop(assets, ["axe", "cap", "dagger", "egg", "flask", "bow"])
+
+    assert _seen(picture, assets).items(cards) == {}
+    assert _keys(_seen(_shop(assets, ["axe", "bow"]), assets).items(cards)) == {1: ["Anna-bow"]}
 
 
 def test_a_new_picture_file_is_read_again(assets):
@@ -205,13 +219,16 @@ BOTTOM = round((BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM) + 20
         ("0THBR", "PURCHASE CLOSE BUYBACK", (SHOP, "other")),
         ("CONSUMABLES", "PURCHASE CLOSE BUYBACK", (SHOP, None)),
         ("EQUIPMENT", "PURCHASE CLOSE STOCK", (BUYBACK, "equipment")),
-        ("EQUIPMENT", "UNEQUIP CLOSE DISCARD", (None, "equipment")),
-        ("EQUIPMENT", "TRANSFER CLOSE DEPOSIT SIMILAR", (None, "equipment")),
+        ("EQUIPMENT", "SPACE EQUIP / UNEQUIP ESC CLOSE X DISCARD", (INVENTORY, "equipment")),
+        ("EQUIPMENT", "TRANSFER CLOSE DISCARD DEPOSIT SIMILAR", (CHEST, "equipment")),
+        ("OTHER", "TRANSFEB CLOSE DEPOSlT SIMILAR", (CHEST, "other")),
+        ("EQUIPMENT", "EQUIP CLOSE DISCARD", (None, "equipment")),
+        ("EQUIPMENT", "CRAFT CLOSE", (None, "equipment")),
         ("BUYBACK", "", (None, None)),
     ],
 )
 def test_the_words_say_which_screen_and_bag_tab_are_open(tab, buttons, expected):
-    assert read_layout([(tab, 0, 10), (buttons, 0, BOTTOM)]) == expected
+    assert read_layout([(tab, 0, 10, 20), (buttons, 0, BOTTOM, 20)]) == expected
 
 
 def test_both_texts_are_in_one_picture():
@@ -228,6 +245,24 @@ def test_the_places_follow_the_size_of_the_game():
     assert part_of_screen((0, 0, 3440, 1440), BUTTONS) is None
     assert [grid.cards for grid in SHOP.grids] == [STOCK, BAG]
     assert STOCK_GRID.slot(STOCK_GRID.columns)[0] == STOCK_GRID.slot(0)[0]
-    for grid in SHOP.grids:
-        left, top = grid.slot(PLACES - 1)
-        assert AREA[0] < grid.left and AREA[1] < grid.top and left + SLOT[0] < AREA[2] and top + SLOT[1] < AREA[3]
+    assert [grid.cards for layout in LAYOUTS for grid in layout.grids] == [STOCK, BAG, SOLD, BAG, BAG, STASH, BAG]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS, ids=["shop", "buyback", "inventory", "chest"])
+def test_the_panel_and_the_lists_cover_no_slot(layout):
+    def is_over(one, other):
+        return one[0] < other[2] and other[0] < one[2] and one[1] < other[3] and other[1] < one[3]
+
+    area, slots = layout.area(), []
+    for grid in layout.grids:
+        for place in range(grid.columns * grid.rows):
+            left, top = grid.slot(place)
+            slots.append((left, top, left + SLOT[0], top + SLOT[1]))
+    assert all(area[0] < left and area[1] < top and right < area[2] and bottom < area[3] for left, top, right, bottom in slots)
+    assert not any(is_over(layout.panel(), slot) for slot in slots)
+
+    widest = (round(432 * SHAPE[1] / 1080), round(CARD.height * SHAPE[1] / 1080))
+    left, top = place_on_screen(CARD, (0, 0, *SHAPE), widest)
+    at_the_right = (left, top, left + widest[0], top + widest[1])
+    has_room = not any(is_over(at_the_right, taken) for taken in (*slots, layout.panel()))
+    assert (layout.lists_at == CARD) == has_room

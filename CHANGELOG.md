@@ -8,6 +8,7 @@
 - A missing item, gem or rune of your build says where it comes from: a trade, a chest, a shop level, a class, a weapon or random loot. If the app does not know it, it says so. The app reads the game once more by itself for this.
 - The best item to wear until you have the right one is next to the steps.
 - **Marks**: while you trade, a mark on an item says what to do with it, in the stock and in your bag next to it. A tick is for an item to wear, a plus for a gem or rune of your build, a flame for a donor and a gem for an item with a gem to take out. In the stock, a golden line is for an item that is worth a look. An item that the app is not sure about gets no mark. The app reads the game once more by itself for this.
+- The marks are also on your items in the inventory, in a chest and in **Buyback**. When you look at the details of an item, brackets and a sign stand at the enchantment or gem that your build wants. A tab of your bag that the app does not know gets no marks.
 - The same signs are on the items in the app, and before the words in **F7**, **F8**, **F9** and the line of a pickup.
 - An item shows the level that you need to wear it, when the app is sure of it. An item above your level says "Keep" and not "Wear".
 - Everything over the game has a fixed place: lists at the left, the item card at the right, pickups at the bottom right. Nothing is higher than its place. What does not fit is counted.
@@ -20,9 +21,9 @@
 ### Better
 
 - Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
-- In a shop, **F7** and **F8** open at the right, so they do not cover your bag. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
+- In a shop and in the inventory, **F7** and **F8** open at the right, so they do not cover your bag. In a chest there is no room for them, so they stay closed. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
 - A pickup is one line per item with its name and answer, for 5 seconds. Before, it was a full card.
-- **F7** and **F8** close by themselves after 30 seconds, but not in a shop.
+- **F7** and **F8** close by themselves after 30 seconds, but not in a shop or in the inventory.
 - The window works from 420 pixels wide. Item names stay whole, and no page scrolls sideways. Below 1250 pixels, an item opens as a panel at the right, next to the list.
 - **Next stop**, **My items** and **Database** keep your merchant, place, search and scroll position when you go to another page and come back.
 - **Builds**: Save stays on the screen while you scroll. After you paste a planner link, the page says first how much it found and what it left out.
@@ -33,6 +34,7 @@
 ### Fixed
 
 - An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
+- An item that is the next thing to wear says "Wear" everywhere. Before, **F8** said "Wear" and **F9** said "Keep" for the same item.
 - Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.
 - **Builds** counts an enchantment, gem or rune as ready only when it is on an item that you own.
 - A build can ask for the plagued enchantments of the game. Before, the list for a plagued item had old traits such as Durable, and a planner link lost its plagued enchantments. A drawback is no longer a wish. A saved build keeps what it has.

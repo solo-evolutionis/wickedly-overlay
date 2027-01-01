@@ -32,6 +32,7 @@ def fits_slot(flags: int | None, slot: str) -> bool:
 
 
 HAVE, NOW, LATER = 0, 1, 2
+SHOP_PLACES = {"shop", "trade"}  # the stock of a merchant
 PLACE_TIERS = {"equipped": HAVE, "bag": HAVE, "stash": HAVE, "quest": HAVE, "shop": NOW, "sold": NOW}
 
 

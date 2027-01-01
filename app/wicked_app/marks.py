@@ -28,8 +28,31 @@ def slot_mark(mark: str, width: int, height: int) -> Image.Image:
         draw.rectangle((inset, inset, inset + plate, inset + plate), fill=COLOURS["dark"])
     _draw_lines(draw, lines, half_line, colour)
     if sign:
-        _draw_sign(draw, inset + (plate + half_line) / 2, SIZES["sign"] * unit, colour, SIGNS[sign])
+        middle = inset + (plate + half_line) / 2
+        _draw_sign(draw, middle, middle, SIZES["sign"] * unit, colour, SIGNS[sign])
     return picture.resize((width, height), Image.Resampling.LANCZOS)
+
+
+@lru_cache(maxsize=32)
+def text_mark(mark: str, slot_width: int, width: int, line_height: int, lines: int) -> Image.Image:
+    """Brackets at both ends of an enchantment or a gem. There is no room for a line over or under the text."""
+    colour, sign = COLOURS[MARKS[mark]["colour"]], SIGNS[MARKS[mark]["sign"]]
+    unit = slot_width * SMOOTH
+    picture = Image.new("RGBA", (width * SMOOTH, line_height * lines * SMOOTH))
+    draw = ImageDraw.Draw(picture)
+    half_line, arm = SIZES["textLine"] * unit / 2, SIZES["textArm"] * unit
+    left = top = half_line + SIZES["edge"] * unit
+    right, bottom = picture.width - left, picture.height - top
+    plate = line_height * SMOOTH - 2 * top
+    brackets = [
+        [(left + plate, top), (left, top), (left, bottom), (left + plate, bottom)],
+        [(right - arm, top), (right, top), (right, bottom), (right - arm, bottom)],
+    ]
+    _draw_lines(draw, brackets, top, COLOURS["dark"])
+    draw.rectangle((left, top, left + plate, top + plate), fill=COLOURS["dark"])
+    _draw_lines(draw, brackets, half_line, colour)
+    _draw_sign(draw, left + (plate + half_line) / 2, top + plate / 2, SIZES["textSign"] * unit, colour, sign)
+    return picture.resize((width, line_height * lines), Image.Resampling.LANCZOS)
 
 
 def _frame(frame: str, width: float, height: float, inset: float, arm: float, plate: float) -> list[list[tuple[float, float]]]:
@@ -52,7 +75,7 @@ def _draw_lines(draw: ImageDraw.ImageDraw, lines: list[list[tuple[float, float]]
             draw.rectangle((min(x1, x2) - half, min(y1, y2) - half, max(x1, x2) + half, max(y1, y2) + half), fill=colour)
 
 
-def _draw_sign(draw: ImageDraw.ImageDraw, middle: float, size: float, colour: str, sign: dict[str, Any]) -> None:
+def _draw_sign(draw: ImageDraw.ImageDraw, across: float, down: float, size: float, colour: str, sign: dict[str, Any]) -> None:
     for points, ink in ((sign["points"], colour), (sign["cut"], COLOURS["dark"])):
         if points:
-            draw.polygon([(middle + (x - 0.5) * size, middle + (y - 0.5) * size) for x, y in points], fill=ink)
+            draw.polygon([(across + (x - 0.5) * size, down + (y - 0.5) * size) for x, y in points], fill=ink)

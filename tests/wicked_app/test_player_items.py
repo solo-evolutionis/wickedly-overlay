@@ -236,3 +236,14 @@ def test_the_required_level_is_shown_only_when_it_is_sure(slot, creation_level, 
 
 def test_old_data_has_no_required_level():
     assert required_level("helmet", 8, None, 21) == {"requiredLevel": None, "heroLevel": None}
+
+
+def test_the_card_has_the_text_of_each_gem(tmp_path: Path):
+    connection = _database(tmp_path)
+    _catalogue(connection, "ruby", "Ruby", "gems", raw_identifiers=["ruby", "assetGuid:31"], modifier_data={"effectText": "Critical Damage increased by {0}"})
+    wand = _catalogue(connection, "wand", "Wand")
+    _owned(connection, wand, 5, gems=["31", "32"])
+
+    [card] = [item for item in player_items(connection)["items"] if item["name"] == "Wand"]
+
+    assert (card["gems"], card["gemEffects"]) == (["Ruby", "Unknown gem"], ["Critical Damage increased by X", None])

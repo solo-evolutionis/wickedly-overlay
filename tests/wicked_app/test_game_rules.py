@@ -265,6 +265,18 @@ def test_two_handed_items_are_marked():
     assert _catalogue_items()[1]["modifier_data"] == {"twoHanded": True}
 
 
+def test_a_gem_has_a_text_when_it_does_the_same_in_every_item():
+    link = lambda guid: {"Id": {"Value": guid}}
+    records = [_enchantment(guid, modifier) for guid, modifier in ((1, 101), (2, 101), (3, 102))]
+    records += [_record(9, Enchants={0: link(1), 1: link(2)}), _record(10, Enchants={0: link(1), 1: link(3)}), _record(11, Enchants={0: link(4)})]
+    rules = parse_game_rules(io.BytesIO(msgpack.packb(records)))
+    gems = [{"catalogue_id": f"gem:{guid}", "record_type": "item", "display_name": "Gem", "category_slug": "gems", "raw_identifiers": ["gem", f"assetGuid:{guid}"]} for guid in (9, 10, 11)]
+
+    stored = add_game_rules(gems, rules, {101: "Damage increased by {0}", 102: "Health increased by {0}"})
+
+    assert [(item.get("modifier_data") or {}).get("effectText") for item in stored] == ["Damage increased by {0}", None, None]
+
+
 def test_the_level_limit_is_stored_with_each_enchantment():
     limit = _record(
         7,

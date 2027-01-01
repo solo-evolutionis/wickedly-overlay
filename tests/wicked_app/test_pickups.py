@@ -58,7 +58,7 @@ def test_every_new_item_of_one_save_is_found():
 
 def test_a_stack_that_grows_gets_no_second_card():
     pickups = Pickups()
-    advice = {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": ""}}, "total": 1}
+    advice = {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": "", "parts": []}}, "total": 1}
     _find(pickups, [], advice)
 
     assert _find(pickups, [_card("gem", slot=None, effects=[], newAt=1.0)], advice) == (["gem"], [])
@@ -96,7 +96,7 @@ def test_an_old_pickup_gets_no_card_when_the_build_changes():
     pickups = Pickups()
     _find(pickups, [], {"cards": {}, "total": 1}, {"donor"})
     assert _find(pickups, [_card("hat")], {"cards": {}, "total": 1}, {"donor"}) == ([], ["hat"])
-    assert _find(pickups, [_card("hat")], {"cards": {"id-hat": {"kind": "donor", "word": "Donor", "detail": "", "note": ""}}, "total": 1}, {"donor"}) == ([], [])
+    assert _find(pickups, [_card("hat")], {"cards": {"id-hat": {"kind": "donor", "word": "Donor", "detail": "", "note": "", "parts": []}}, "total": 1}, {"donor"}) == ([], [])
 
 
 @pytest.mark.parametrize("changes", [{"effects": []}, {"slot": None}, {"place": "shop"}, {"newAt": None}])
@@ -111,7 +111,7 @@ def test_an_item_without_a_reason_that_is_on_gets_no_card():
     assert _found(_card("hat"), enabled=enabled) == []
     assert _found(_card("hat", effects=[{"key": "health", "readable": True, "fixed": False, "word": "High"}]), enabled=enabled) == ["hat"]
     assert _found(_card("hat", rarity="legendary"), enabled=enabled) == ["hat"]
-    assert _found(_card("gem", slot=None, effects=[]), {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": ""}}, "total": 1}, enabled) == ["gem"]
+    assert _found(_card("gem", slot=None, effects=[]), {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": "", "parts": []}}, "total": 1}, enabled) == ["gem"]
 
 
 def test_the_reasons_can_be_switched_and_stay_so(tmp_path):

@@ -4,7 +4,7 @@ import json
 import sqlite3
 from collections import Counter
 from itertools import chain
-from typing import Any, Collection
+from typing import Any, Collection, Iterable
 
 from .donors import EMBER, choose_donors, donor_note, find_donors, has_rarity, is_for_now, transfer_problem
 from .equipment import HAVE, LATER, NOW, tier
@@ -137,19 +137,21 @@ def build_advice(
     supplies = _Supplies(cards, classes, sources)
     shown = []
 
-    def advise(card: dict[str, Any], kind: str, word: str, detail: str, note: str = "") -> None:
+    def advise(card: dict[str, Any], kind: str, word: str, detail: str, note: str = "", parts: Iterable[tuple[str, str]] = ()) -> None:
         if kind == "wear":
             note = _level_note(card)
             word = "Keep" if note else word
-        verdicts.setdefault(card["id"], {"kind": kind, "word": word if tier(card) == HAVE else _get_word(card), "detail": detail, "note": note})
+        answer = {"kind": kind, "word": word if tier(card) == HAVE else _get_word(card), "detail": detail, "note": note, "parts": []}
+        verdicts.setdefault(card["id"], answer)["parts"] += [{"kind": kind, "type": part_type, "name": name} for part_type, name in parts]
 
     def keep(card: dict[str, Any]) -> None:
         note = f"Do not take this item apart. Your build {protected[card['id']]} can use it."
-        kept_notes[card["id"]] = {"kind": None, "word": "", "detail": "", "note": note}
+        kept_notes[card["id"]] = {"kind": None, "word": "", "detail": "", "note": note, "parts": []}
 
     for piece, base in zip(pieces, bases):
         if base:
-            advise(base, "wear", "Keep", f"For your build: {SLOT_NAMES[piece['slot']].lower()}")
+            word = "Wear" if _is_owned(piece, base) and base["place"] != "equipped" else "Keep"
+            advise(base, "wear", word, f"For your build: {SLOT_NAMES[piece['slot']].lower()}", parts=_wanted_parts(piece, base))
     for index, (piece, base, better_items) in enumerate(zip(pieces, bases, better)):
         slot_name = SLOT_NAMES[piece["slot"]]
         is_owned = _is_owned(piece, base)
@@ -161,7 +163,7 @@ def build_advice(
             effects.append(need)
             if donor:
                 need["isNow"] = is_for_now(donor, embers)
-                advise(donor, "donor", "Donor", f"Donor for your {slot_name.lower()}: {effect['label']}", donor_note(donor, embers))
+                advise(donor, "donor", "Donor", f"Donor for your {slot_name.lower()}: {effect['label']}", donor_note(donor, embers), [("effect", effect["key"])])
             if need["transfer"] or (need["status"] == "missing" and transfer_problem(piece, base) == ""):
                 for card in candidates:
                     if card["id"] in protected:
@@ -170,10 +172,10 @@ def build_advice(
         for card in better_items if is_owned else _each_better_than_the_last(piece, better_items):
             count = f"has {len(_matches(piece, card))} of {len(piece['effects'])}"
             if is_owned:
-                advise(card, "wear", "", f"Better {slot_name.lower()}: {count}")
+                advise(card, "wear", "", f"Better {slot_name.lower()}: {count}", parts=_wanted_parts(piece, card))
                 continue
             goal = f"you have {_goal(piece, base)}: {count}"
-            advise(card, "wear", "Wear", f"Until {goal}" if _wear_tier(card) == HAVE else f"Wear it until {goal}")
+            advise(card, "wear", "Wear", f"Until {goal}" if _wear_tier(card) == HAVE else f"Wear it until {goal}", parts=_wanted_parts(piece, card))
             interim.append({"status": TIER_STATUS[_wear_tier(card)], "cardId": card["id"], "note": f"Wear it until {goal}"})
         runes = [supplies.rune(rune, base) for rune in piece["runes"]]
         for need in runes:
@@ -201,7 +203,7 @@ def build_advice(
             if loose := need.pop("loose", None):
                 advise(loose, "part", "Keep", f"For your {slot_name}")
             if source := need.pop("source", None):
-                advise(source, "gem", "Take the gem out", f"{gem['name']} for your {slot_name}", _gem_note(source))
+                advise(source, "gem", "Take the gem out", f"{gem['name']} for your {slot_name}", _gem_note(source), [("gem", gem["name"])])
             if need["status"] == "missing":
                 for card in supplies.gem_sources(gem, wearable):
                     if card["id"] in protected:
@@ -354,6 +356,12 @@ def _wear_tier(card: dict[str, Any]) -> int:
 def _matches(piece: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
     wanted = {effect["key"] for effect in piece["effects"]}
     return [effect for effect in card["effects"] if effect["key"] in wanted]
+
+
+def _wanted_parts(piece: dict[str, Any], card: dict[str, Any]) -> list[tuple[str, str]]:
+    """The enchantments and gems of the piece that are on this item."""
+    gems = [gem["name"] for gem in piece["gems"] if gem["name"] in card["gems"]]
+    return [*(("effect", effect["key"]) for effect in _matches(piece, card)), *(("gem", name) for name in gems)]
 
 
 def _is_copy(piece: dict[str, Any], card: dict[str, Any]) -> bool:

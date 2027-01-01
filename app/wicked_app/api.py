@@ -49,7 +49,7 @@ from .save_import import (
 from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
-from .shop_watch import ShopWatch
+from .screen_watch import ON_SCREENS, ScreenWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
 from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build, wearable_items
@@ -109,7 +109,6 @@ class OverlayRequest(BaseModel):
     on: bool
 
 
-SHOP_PLACES = {"shop", "trade"}
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -121,7 +120,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 9  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 10  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -369,7 +368,7 @@ def create_app(
             yield writer
         with database_lock:
             _invalidate_route_cache()
-        shop_watch.save_was_read()  # it keeps the cards until they change
+        screen_watch.save_was_read()  # it keeps the cards until they change
 
     def _has_older_pictures() -> bool:
         with database_lock:
@@ -418,9 +417,9 @@ def create_app(
         cards = read_cards()
         return cards, builds_payload(cards)["answers"]
 
-    def read_shops_and_bag() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    def read_items_on_screens() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
         cards, answers = cards_and_answers()
-        shown = [card for card in cards if card["place"] in {*SHOP_PLACES, "bag"}]
+        shown = [card for card in cards if card["place"] in ON_SCREENS]
         return shown, {card["key"]: answers[card["key"]] for card in shown}
 
     def read_shop_list() -> str:
@@ -485,8 +484,8 @@ def create_app(
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
-    shop_watch = ShopWatch(
-        read_cards=read_shops_and_bag,
+    screen_watch = ScreenWatch(
+        read_cards=read_items_on_screens,
         read_keys=keys_on,
         reader=screen_reader,
         owners=owners,
@@ -495,8 +494,8 @@ def create_app(
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-watch",
     )
-    switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": shop_watch}
-    owners.tell_change = shop_watch.owners_changed
+    switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": screen_watch}
+    owners.tell_change = screen_watch.owners_changed
     list_steps = ListSteps((shop_list, build_list))
     overlay_parts = (pickup_overlay, *switched_parts.values()) if is_overlay_possible else ()
 
@@ -514,7 +513,7 @@ def create_app(
             "shopList": {"on": shop_list.is_on, "error": shop_list.error},
             "buildList": {"on": build_list.is_on, "error": build_list.error},
             "itemCard": {"on": item_card.is_on, "error": item_card.error},
-            "shopHighlights": {"on": shop_watch.is_on, "error": shop_watch.error},
+            "shopHighlights": {"on": screen_watch.is_on, "error": screen_watch.error},
         }
 
     def outdated_game() -> object | None:

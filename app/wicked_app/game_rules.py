@@ -55,6 +55,7 @@ class GameRules:
     two_handed_items: frozenset[int] = frozenset()
     trade_costs: dict[int, list[list[int]]] = field(default_factory=dict)
     enchantment_limits: dict[int, dict[str, Any]] = field(default_factory=dict)
+    gem_enchantments: dict[int, set[int]] = field(default_factory=dict)
     character_classes: dict[int, dict[str, Any]] = field(default_factory=dict)
     first_talks: dict[int, list[list[int]]] = field(default_factory=dict)
     curves: dict[str, list[list[float]]] = field(default_factory=dict)
@@ -101,6 +102,7 @@ def parse_game_rules(stream: Any) -> GameRules:
     two_handed_items: set[int] = set()
     trade_costs: dict[int, list[list[int]]] = {}
     character_classes: dict[int, dict[str, Any]] = {}
+    gem_enchantments: dict[int, set[int]] = {}
     level_limits: dict[str, list[list[float]]] = {}
     first_talks: dict[int, list[list[int]]] = {}
     curves: dict[str, list[list[float]]] = {}
@@ -119,6 +121,8 @@ def parse_game_rules(stream: Any) -> GameRules:
             enchantments[guid] = record
         elif isinstance(record.get("Modifiers"), list):
             modifiers[guid] = record["Modifiers"]
+        elif isinstance(record.get("Enchants"), dict):
+            gem_enchantments[guid] = {linked_id(enchantment) for enchantment in record["Enchants"].values()}
         elif record.get("HandType") in TWO_HANDED_HAND_TYPES:
             two_handed_items.add(guid)
         elif "Cost" in record and "RewardItem" in record:
@@ -164,6 +168,7 @@ def parse_game_rules(stream: Any) -> GameRules:
             for guid, record in enchantments.items()
             if "ItemType" in record
         },
+        gem_enchantments=gem_enchantments,
         character_classes=character_classes,
         first_talks={activity: talks for activity, talks in first_talks.items() if talks},
         curves=curves,
@@ -232,9 +237,12 @@ def _with_game_rules(
     guid = asset_guid(item["raw_identifiers"])
     modifier_data = item.get("modifier_data") or {}
     if item["record_type"] == "item":
-        if guid not in rules.two_handed_items:
-            return item
-        return {**item, "modifier_data": {**modifier_data, "twoHanded": True}}
+        if guid in rules.two_handed_items:
+            return {**item, "modifier_data": {**modifier_data, "twoHanded": True}}
+        texts = {modifier_templates.get(rules.enchantment_modifiers.get(enchantment)) for enchantment in rules.gem_enchantments.get(guid, ())}
+        if len(texts) == 1 and None not in texts:  # a gem that does not do the same in every item has no one text
+            return {**item, "modifier_data": {**modifier_data, "effectText": texts.pop()}}
+        return item
 
     if item["record_type"] == "enchantment-ref":
         template = modifier_templates.get(rules.enchantment_modifiers.get(guid))

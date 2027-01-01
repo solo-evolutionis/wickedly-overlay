@@ -30,7 +30,8 @@ When you close the window, the app stays in the tray next to the clock, so the c
 - **F7**: what to buy and trade, per merchant.
 - **F8**: what your active build still needs, and what you can get now.
 - **F9**: how good the item is that you look at.
-- **In a shop**: a list shows what is worth a look, and marks on the items say what to do with them, also in your bag. This goes by itself.
+- **In a shop**: a list shows what is worth a look, and marks on the items say what to do with them. This goes by itself.
+- **In the inventory, a chest and Buyback**: the same marks, also at the wanted lines in the details of an item.
 
 ![A card for one item, with each roll in its range](docs/card.png)
 

@@ -60,7 +60,8 @@ ANY_CREST = {**CREST, "rarity": "any"}
 @pytest.mark.parametrize(
     ("card", "pieces", "others", "expected"),
     [
-        (_card("crest"), [CREST], [WORN], ("wear", "Keep", "For your build: helmet", ["build"])),
+        (_card("crest"), [CREST], [WORN], ("wear", "Wear", "For your build: helmet", ["build"])),
+        (_card("crest", place="equipped"), [CREST], [], ("wear", "Keep", "For your build: helmet", ["build"])),
         (_card("crest", place="shop"), [CREST], [WORN], ("wear", "Buy", "For your build: helmet", ["build"])),
         (_card("crest", place="sold"), [CREST], [WORN], ("wear", "Buy back", "For your build: helmet", ["build"])),
         (_card("crest", place="reward"), [CREST], [WORN], ("wear", "Earn", "For your build: helmet", ["build"])),
@@ -209,3 +210,24 @@ def test_the_donor_finder_follows_the_same_rules():
     cards = [_mitts(), _card("band", _effect("health"), slot="ring"), _card("trait", _effect("health", kind=1)), _card("sword", _effect("health"), rarity="legendary"), _card("kept", _effect("health")), WORN]
 
     assert donors_by_effect(cards, {"kept"}) == {"health": ["mitts"]}
+
+
+@pytest.mark.parametrize(
+    ("card", "pieces", "others", "expected"),
+    [
+        (_card("crest", _effect("armour"), _effect("focus"), gems=["ruby"]), [GEM_CREST], [WORN], [("wear", "effect", "armour"), ("wear", "gem", "ruby")]),
+        (_card("hood", _effect("health"), _effect("armour"), _effect("focus")), [CREST], [WORN], [("wear", "effect", "health"), ("wear", "effect", "armour")]),
+        (_card("mitts", _effect("focus"), _effect("health"), slot="gloves"), [CREST], [OWN_CREST], [("donor", "effect", "health")]),
+        (_wand(), [GEM_CREST], [WORN], [("gem", "gem", "ruby")]),
+        (_ruby(), [WEAPON], [WORN], []),
+        (_card("hat", _effect("focus")), [CREST], [WORN], []),
+        (_card("hat", _effect("focus")), None, [WORN], []),
+    ],
+    ids=["build item", "until then", "donor", "gem source", "loose gem", "no use", "no build"],
+)
+def test_the_answer_names_the_wanted_enchantments_and_gems(card, pieces, others, expected):
+    assert [(part["kind"], part["type"], part["name"]) for part in _answer(card, pieces, others)["parts"]] == expected
+
+
+def test_a_switch_takes_the_wanted_parts_away():
+    assert _answer(_mitts(), [CREST], [OWN_CREST], enabled=set(REASONS) - {"donor"})["parts"] == []
