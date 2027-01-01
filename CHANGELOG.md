@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+## 1.2.0 (2027-01-01)
+
 ### New
 
 - **Next steps**: **F8**, **Builds** and **Next stop** start with at most three things to do for your build, such as a trade, a shop level or class points. What you can do now comes first. Each step says what to do, where, and for which item.
