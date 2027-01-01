@@ -67,6 +67,7 @@ async function showPickups() {
 }
 
 const MOST_ROWS = 4;
+const HIGHEST_SHOP = 800; // the list starts below the top of the screen
 
 function offerRow(card) {
   const [word, detail] = verdict(card);
@@ -99,6 +100,23 @@ function shopList(stops, quiet) {
   );
 }
 
+function offersWorthALook(shop) {
+  const groups = buildStops().find(({ name }) => name === shop)?.groups;
+  const offers = groups ? [...groups.wanted, ...groups.highlighted].filter((card) => reasonsFor(card).length) : [];
+  return { name: shop, offers, trades: offers.filter((card) => card.place === "trade"), rows: offers.length };
+}
+
+async function showOneShop(shop) {
+  const stop = offersWorthALook(shop);
+  const draw = () => document.body.replaceChildren(el("article", { class: "shop-list is-one-shop" }, stop.offers.length ? shopSection(stop) : el("p", {}, `${shop} has nothing worth a look now.`)));
+  draw();
+  await document.fonts.ready;
+  while (document.body.scrollHeight > HIGHEST_SHOP && stop.rows > 1) {
+    stop.rows -= 1;
+    draw();
+  }
+}
+
 async function showShopList() {
   const all = buildStops().map(({ name, cards, groups }) => {
     const offers = [...groups.wanted, ...groups.highlighted, ...groups.payable, ...(store.builds.advice || name === "Items you sold" ? [] : groups.special.filter((card) => card.place === "shop"))];
@@ -118,7 +136,9 @@ async function showShopList() {
   }
 }
 
-if (query.has("list")) {
+if (query.has("shop")) {
+  await showOneShop(query.get("shop"));
+} else if (query.has("list")) {
   await showShopList();
 } else if (query.has("sheet")) {
   document.body.append(el("div", { class: "card-sheet" }, cards.map((card) => el("div", {}, pickup(card)))));

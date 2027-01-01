@@ -46,13 +46,14 @@ from .game_build import detect_save_build, find_bundles, installed_build_number,
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
 from .shop_list import ShopList, shop_list_content
+from .shop_watch import ShopWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
 from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build
 from .equipment import SLOT_FLAGS
 from .game_rules import add_game_rules, read_game_rules
 from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
-from .item_card import ItemCard
+from .item_card import ItemCard, ScreenReader
 from .unity_catalogue import extract_unity_qdb_catalogue
 
 
@@ -98,11 +99,12 @@ class PlannerLinkRequest(BaseModel):
 
 
 class OverlayRequest(BaseModel):
-    option: Literal[("pickup-cards", "shop-list", "item-card", *(OPTION_PREFIX + name for name in REASONS))]
+    option: Literal[("pickup-cards", "shop-list", "item-card", "shop-highlights", *(OPTION_PREFIX + name for name in REASONS))]
     on: bool
 
 
-HIGHLIGHT_PLACES = OWN_PLACES | {"shop", "trade"}
+SHOP_PLACES = {"shop", "trade"}
+HIGHLIGHT_PLACES = OWN_PLACES | SHOP_PLACES
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -407,14 +409,24 @@ def create_app(
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
     )
+    screen_reader = ScreenReader()
     item_card = ItemCard(
         read_cards=lambda: cards_and_advice()[0],
         read_reasons=lambda: highlights_route(),
+        reader=screen_reader,
         is_on=is_overlay_option_on("item-card"),
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
-    overlay_parts = (pickup_overlay, shop_list, item_card) if is_overlay_possible else ()
+    shop_watch = ShopWatch(
+        read_shops=lambda: ([card for card in cards_and_advice()[0] if card["place"] in SHOP_PLACES], highlights_route()),
+        reader=screen_reader,
+        assets=paths.data_root,
+        is_on=is_overlay_option_on("shop-highlights"),
+        address=overlay_address or "",
+        work_dir=paths.scratch / "shop-watch",
+    )
+    overlay_parts = (pickup_overlay, shop_list, item_card, shop_watch) if is_overlay_possible else ()
 
     def overlay_state() -> dict[str, object]:
         enabled = enabled_reasons()
@@ -425,6 +437,7 @@ def create_app(
             "pickupCards": {"on": is_overlay_option_on("pickup-cards"), "error": pickup_overlay.error},
             "shopList": {"on": shop_list.is_on, "error": shop_list.error},
             "itemCard": {"on": item_card.is_on, "error": item_card.error},
+            "shopHighlights": {"on": shop_watch.is_on, "error": shop_watch.error},
         }
 
     def outdated_game() -> object | None:
@@ -496,7 +509,9 @@ def create_app(
             shop_list.is_on = request.on
         if request.option == "item-card":
             item_card.is_on = request.on
-        for part in (shop_list, item_card):  # a switch can change what they show
+        if request.option == "shop-highlights":
+            shop_watch.is_on = request.on
+        for part in (shop_list, item_card, shop_watch):  # a switch can change what they show
             part.save_was_read()
         return overlay_state()
 

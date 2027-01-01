@@ -67,7 +67,7 @@ export function renderSettings(main) {
   const overlaySwitch = (option, isOn, name) =>
     button(isOn ? "Turn off" : "Turn on", "Saving", async () => {
       await post("/api/overlay", { option, on: !isOn });
-      return `${name} ${option === "pickup-cards" ? "are" : "is"} ${isOn ? "off" : "on"}.`;
+      return `${name} ${["pickup-cards", "shop-highlights"].includes(option) ? "are" : "is"} ${isOn ? "off" : "on"}.`;
     });
 
   const reasonSwitch = ({ option, label, on }) => {
@@ -171,6 +171,16 @@ export function renderSettings(main) {
           status.overlay.shopList.error && el("p", { class: "group-error" }, status.overlay.shopList.error),
           overlaySwitch("shop-list", status.overlay.shopList.on, "The shop list"),
           el("p", { class: "group-note" }, "The list shows what to buy and trade, per merchant. It follows your save, so a trade that you just made can stay in the list for half a minute."),
+        ),
+      status.overlay.possible &&
+        el(
+          "section",
+          { class: "group" },
+          el("h2", {}, "Highlights in the shop"),
+          el("p", {}, status.overlay.shopHighlights.on ? "On. When you trade with a merchant in the game, a list next to the shop shows what is worth a look, and why." : "Off."),
+          status.overlay.shopHighlights.error && el("p", { class: "group-error" }, status.overlay.shopHighlights.error),
+          overlaySwitch("shop-highlights", status.overlay.shopHighlights.on, "Highlights in the shop"),
+          el("p", { class: "group-note" }, "While you play, the app looks once a second if you are in a shop. It reads a small part of the game window and does not save the pictures. It needs a 16:9 screen. An item that you just bought can stay in the list until the next save."),
         ),
       el(
         "section",

@@ -3,7 +3,7 @@ import random
 import pytest
 from PIL import Image, ImageDraw
 
-from app.wicked_app.shop_on_screen import COLUMNS, GRID, ITEM_SIZE, TABS, ShopGrid, is_shop_open, item_area, part_of_shop
+from app.wicked_app.shop_on_screen import COLUMNS, GRID, ITEM_SIZE, TABS, ShopGrid, is_shop_on_screen, item_area, part_of_shop
 
 
 SOLD = {"Anna": ["axe", "bow", "cap", "dagger"], "Bert": ["egg", "flask", "gem", "cap"]}
@@ -91,10 +91,10 @@ def test_a_card_without_a_picture_file_is_left_out(assets):
 
 
 def test_only_a_shop_has_both_tabs():
-    assert is_shop_open([_line("Vendor"), _line("Stock"), _line("Buyback")])
-    assert is_shop_open([_line("Stock Buyback")])
-    assert not is_shop_open([_line("Stock")])
-    assert not is_shop_open([])
+    assert is_shop_on_screen([_line("Vendor"), _line("Stock"), _line("Buyback")])
+    assert is_shop_on_screen([_line("Stock Buyback")])
+    assert not is_shop_on_screen([_line("Stock")])
+    assert not is_shop_on_screen([])
 
 
 def test_the_places_follow_the_size_of_the_game():

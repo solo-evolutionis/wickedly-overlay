@@ -41,3 +41,11 @@ _Avoid_: Static roll
 **Open shop**:
 A shop whose merchant you have talked to. The app shows open shops only.
 _Avoid_: Unlocked shop, available shop
+
+**Shop on the screen**:
+The shop that the game shows now, because you are trading with its merchant.
+_Avoid_: Open shop (a shop whose merchant you have talked to)
+
+**Worth a look**:
+An item with at least one highlight reason that is on, such as a high roll or a higher item level than yours.
+_Avoid_: Recommended, good item

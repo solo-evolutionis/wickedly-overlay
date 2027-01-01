@@ -83,6 +83,8 @@ class ScreenReader:
 
     def __init__(self) -> None:
         self._process: subprocess.Popen[str] | None = None
+        self._one_at_a_time = threading.Lock()
+        self._is_closed = False
 
     def start(self) -> None:
         if self._process and self._process.poll() is None:
@@ -98,9 +100,15 @@ class ScreenReader:
         )
 
     def read(self, picture: Any) -> list[Line]:
-        self.start()
         content = io.BytesIO()
         picture.convert("RGB").save(content, "JPEG", quality=90)
+        with self._one_at_a_time:
+            return self._read(content)
+
+    def _read(self, content: io.BytesIO) -> list[Line]:
+        if self._is_closed:
+            return []
+        self.start()
         watchdog = threading.Timer(READ_TIMEOUT_SECONDS, self._process.kill)
         watchdog.start()
         try:
@@ -114,6 +122,7 @@ class ScreenReader:
         return [tuple(line) for line in json.loads(answer)]
 
     def close(self) -> None:
+        self._is_closed = True
         if self._process:
             self._process.kill()
 
@@ -126,6 +135,7 @@ class ItemCard:
         *,
         read_cards: Callable[[], list[dict[str, Any]]],
         read_reasons: Callable[[], dict[str, Any]],
+        reader: ScreenReader,
         is_on: bool,
         address: str,
         work_dir: Path,
@@ -134,7 +144,7 @@ class ItemCard:
         self._read_reasons = read_reasons
         self._address = address
         self._work_dir = work_dir
-        self._reader = ScreenReader()
+        self._reader = reader
         self._pictures: dict[str, bytes] = {}
         self._wake = threading.Event()
         self._is_stopped = False

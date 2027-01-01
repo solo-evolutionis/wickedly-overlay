@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- When you trade with a merchant in the game, a list next to the shop shows what is worth a look there, and why. The Settings page has a switch for it.
 - **Next stop** and the F7 list use your highlight reasons for what shops sell, such as a high roll or better than what you wear.
 - A new highlight reason: a higher item level than what you wear.
 - Cards over the game are ready about six times as fast. The app draws them itself, and starts Microsoft Edge only when that fails.

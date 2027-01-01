@@ -327,6 +327,7 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .pickup-rest h2 { font-size: 1.1rem; color: var(--text-soft); }
 .pickup-rest ul { list-style: none; }
 .shop-list { width: 30rem; padding: 1rem 1.25rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
+.shop-list.is-one-shop { width: 27rem; }
 .game-art .shop-list { background: url("/assets/ui/panel-common.png") top / 100% 100%; }
 .shop-list section + section { margin-top: 0.6rem; }
 .shop-list h2 { font-size: 1.2rem; color: var(--gold); }

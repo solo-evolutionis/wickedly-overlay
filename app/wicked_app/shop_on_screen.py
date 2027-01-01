@@ -43,7 +43,7 @@ def part_of_shop(game: Area, part: Area) -> Area | None:
     return round(left + part[0] * scale), round(top + part[1] * scale), round(left + part[2] * scale), round(top + part[3] * scale)
 
 
-def is_shop_open(lines: Iterable[tuple[str, int, int]]) -> bool:
+def is_shop_on_screen(lines: Iterable[tuple[str, int, int]]) -> bool:
     return TAB_NAMES <= {word for text, _left, _top in lines for word in text.casefold().split()}
 
 
@@ -56,7 +56,7 @@ def item_area(place: int) -> tuple[float, float, float, float]:
 
 
 class ShopGrid:
-    """One picture of the stock in an open shop."""
+    """One picture of the stock in the shop on the screen."""
 
     def __init__(self, picture: Image.Image, assets: Path) -> None:
         self._assets = assets

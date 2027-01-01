@@ -158,13 +158,13 @@ def take_picture(area: tuple[int, int, int, int]) -> Image.Image:
     try:
         if own_windows:
             time.sleep(SECONDS_TO_LEAVE_THE_PICTURE)
-        return _copy_screen(area)
+        return copy_screen(area)
     finally:
         for handle in own_windows:
             user32.SetWindowDisplayAffinity(handle, IN_PICTURES)
 
 
-def _copy_screen(area: tuple[int, int, int, int]) -> Image.Image:
+def copy_screen(area: tuple[int, int, int, int]) -> Image.Image:
     """Only this part of the screen. Pillow copies all screens first, which takes ten times as long for a small part."""
     left, top, right, bottom = area
     width, height = right - left, bottom - top
