@@ -104,7 +104,12 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
         { class: "piece-head" },
         slot({ name: title, image: piece.image, rarity: piece.rarity, quantity: 1 }, "slot-piece"),
         el("div", { class: "piece-name" }, el("h2", {}, piece.name || `Any ${title.toLowerCase()}`), el("p", { class: "item-kind" }, title)),
-        el("button", { type: "button", class: "link", id: `${id}-item`, onclick: () => choose(`Choose a ${title.toLowerCase()}`, items, (item) => { Object.assign(piece, { catalogueId: item.id, name: item.name, image: item.image }); draw(`#${id}-item`); }) }, piece.name ? "Change item" : "Choose item"),
+        el("button", { type: "button", class: "link", id: `${id}-item`, onclick: () => choose(`Choose a ${title.toLowerCase()}`, items, (item) => {
+          // A legendary has its own enchantments, so those of the old one do not count for the new one.
+          if (piece.rarity === "legendary" && piece.catalogueId !== item.id) piece.effects = [];
+          Object.assign(piece, { catalogueId: item.id, name: item.name, image: item.image });
+          draw(`#${id}-item`);
+        }) }, piece.name ? "Change item" : "Choose item"),
         el("button", { type: "button", class: "remove", "aria-label": `Remove ${piece.name || title}`, onclick: () => { draft.pieces.splice(index, 1); draw(); add.querySelector("select").focus(); } }, "Remove"),
       ),
       rarity,

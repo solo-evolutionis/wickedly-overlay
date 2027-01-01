@@ -154,7 +154,18 @@ def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
     assert [gem["status"] for gem in needs["gems"]] == ["have", "missing"]
     assert [rune["status"] for rune in needs["runes"]] == ["missing", "have"]
     assert needs["runes"][0]["note"] == "Stormbringer class, 100 points. You have 50"
-    assert "1 gem slots" in needs["base"]["note"]
+    assert needs["base"]["note"] == "The build uses 2 gems, but this copy has 1 gem slot."
+
+
+def test_a_legendary_cannot_get_other_enchantments():
+    sword = _card("sword", slot="weapon", place="equipped", rarity="legendary", effects=[_effect("parry")])
+    axe = _card("axe", slot="weapon", rarity="legendary", effects=[_effect("health")])
+
+    advice = _advice([_piece("weapon", ["parry", "health"], catalogueId="item:sword", rarity="legendary")], [sword, axe])
+
+    assert _statuses(advice) == {"parry": "done", "health": "missing"}
+    assert advice["pieces"][0]["effects"][1]["note"] == "A legendary comes with its own enchantments. You cannot add others."
+    assert "axe" not in advice["cards"]
 
 
 def test_builds_are_saved_and_one_is_active(tmp_path: Path):

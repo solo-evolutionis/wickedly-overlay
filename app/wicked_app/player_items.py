@@ -24,6 +24,7 @@ from .rolls import item_word, judge_score, judge_step
 
 
 REWARD = "generated_activity_reward"
+LEGENDARY_GEM_SLOTS = 1  # the game opens it, and the save does not say so
 PLACEHOLDER = re.compile(r"\{\d+\}")
 BONUS_NOTE = re.compile(r" (before the .+ bonus)$")
 SLOT_ITEM_TYPES = {"BodyDataAsset": "Body armour", "PantsDataAsset": "Trousers", "GlovesDataAsset": "Gloves", "HelmDataAsset": "Helmet"}
@@ -73,6 +74,8 @@ def item_card(
     modifiers = item.get("modifier_rolls") or []
     place = _place(item.get("source_kind"), raw)
     item_level = (raw.get("itemLevel") or {}).get("value")
+    rarity = (raw.get("itemState") or {}).get("value") or "common"
+    gem_slots = raw.get("gemSlots") or 0
     effects = [
         _effect_with_limits(modifier, _build_modifier_display(modifier), _limits_of(modifier, limits or {}), item_level)
         for modifier in modifiers
@@ -80,22 +83,25 @@ def item_card(
     effects.sort(key=lambda effect: not effect["readable"])
     rolls = [effect["roll"] for effect in effects if effect["roll"] is not None]
     category = item.get("catalogue_category_slug")
+    slot = slot_of(category, item_type)
+    if rarity == "legendary" and slot not in (None, "ring"):
+        gem_slots = max(gem_slots, LEGENDARY_GEM_SLOTS)
     return {
         "id": item["owned_id"],
         "catalogueId": item.get("catalogue_id"),
         "name": item.get("catalogue_display_name") or "Unknown item",
         "image": item.get("catalogue_image_path"),
-        "rarity": (raw.get("itemState") or {}).get("value") or "common",
+        "rarity": rarity,
         "level": item_level,
         "quantity": item.get("quantity") or 1,
         "category": category,
         "type": type_name(category, item.get("catalogue_subcategory"), item_type),
         "gear": category in EQUIPMENT_ITEM_CATEGORIES,
-        "slot": slot_of(category, item_type),
+        "slot": slot,
         "effects": effects,
         "exalted": any(modifier.get("exaltStacks") for modifier in modifiers),
         "potential": raw.get("potential") or 0,
-        "gemSlots": raw.get("gemSlots") or 0,
+        "gemSlots": gem_slots,
         "gems": [(names or {}).get(guid, "Unknown gem") for guid in raw.get("gems") or []],
         "runes": [(names or {}).get(guid, "Unknown rune") for guid in raw.get("runes") or []],
         "rerolls": raw.get("reRollCount") or 0,

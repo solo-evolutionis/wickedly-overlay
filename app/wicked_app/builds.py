@@ -24,6 +24,7 @@ SLOT_NAMES = {
     "offhand": "Off-hand",
 }
 RING_NOTE = "Rings cannot be changed. Find one that already has this."
+LEGENDARY_NOTE = "A legendary comes with its own enchantments. You cannot add others."
 EMBER = "Essence Ember"
 
 
@@ -301,6 +302,8 @@ def _rarity_problem(piece: dict[str, Any], base: dict[str, Any]) -> str:
 
 
 def _transfer_problem(piece: dict[str, Any], base: dict[str, Any] | None) -> str:
+    if piece["rarity"] == "legendary":
+        return LEGENDARY_NOTE
     if base is None:
         return ""
     if _rarity_problem(piece, base):
@@ -344,7 +347,7 @@ def _base_need(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str, 
     if problem := _rarity_problem(piece, base):
         return {"status": "have", "cardId": base["id"], "note": problem}
     missing_slots = len(piece["gems"]) - base["gemSlots"]
-    note = f"The build uses {len(piece['gems'])} gems, but this copy has {base['gemSlots']} gem slots." if missing_slots > 0 else ""
+    note = f"The build uses {len(piece['gems'])} gems, but this copy has {base['gemSlots']} gem slot{'' if base['gemSlots'] == 1 else 's'}." if missing_slots > 0 else ""
     return {"status": "done", "cardId": base["id"], "note": note}
 
 
