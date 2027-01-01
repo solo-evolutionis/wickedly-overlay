@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+## 1.1.0 (2027-01-01)
+
 ### New
 
 - When you trade with a merchant in the game, a list next to the shop shows what is worth a look there, and why. Those items get a gold frame. The Settings page has a switch for it.
