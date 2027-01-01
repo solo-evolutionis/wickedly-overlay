@@ -26,6 +26,7 @@ SLOT_NAMES = {
 RING_NOTE = "Rings cannot be changed. Find one that already has this."
 LEGENDARY_NOTE = "A legendary comes with its own enchantments. You cannot add others."
 EMBER = "Essence Ember"
+EMBER_NOTE = f"Needs an {EMBER}."
 
 
 def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -121,6 +122,7 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
     bases = _choose_bases(pieces, cards)
     base_ids = {base["id"] for base in bases if base}
     donors = _choose_donors(pieces, bases, cards)
+    embers = sum(card["quantity"] for card in cards if card["name"] == EMBER and _tier(card) == HAVE)
     verdicts: dict[str, dict[str, str]] = {}
     supplies = _Supplies(cards, classes)
     shown = []
@@ -142,6 +144,7 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
         for effect in effects:
             if effect["status"] in TIER_STATUS.values() and effect["cardId"]:
                 card = effect["card"]
+                effect.update(_donor_move(card, embers))
                 word = "Donor" if _tier(card) == HAVE else _get_word(card)
                 verdicts.setdefault(card["id"], {"word": word, "detail": f"Donor for your {slot_name.lower()}: {effect['label']}"})
         for card in better:
@@ -161,7 +164,7 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
         "anyItem": [SLOT_NAMES[piece["slot"]].lower() for piece in build["pieces"] if piece not in pieces],
         "done": sum(piece["done"] for piece in shown),
         "total": sum(piece["total"] for piece in shown),
-        "embers": {"need": transfers, "held": sum(card["quantity"] for card in cards if card["name"] == EMBER and _tier(card) == HAVE)},
+        "embers": {"need": transfers, "held": embers},
         "cards": verdicts,
     }
 
@@ -337,6 +340,13 @@ def _choose_donors(
                 groups[index].add(effect["group"])
                 break
     return chosen
+
+
+def _donor_move(donor: dict[str, Any], embers: int) -> dict[str, Any]:
+    """If the player can use this donor now, and what it waits for. The list over the game shows this."""
+    if embers > 0:
+        return {"isNow": _tier(donor) != LATER, "wait": ""}
+    return {"isNow": False, "wait": f"Keep as donor. {EMBER_NOTE}" if _tier(donor) == HAVE else EMBER_NOTE}
 
 
 def _base_need(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str, Any]:

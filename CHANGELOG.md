@@ -2,6 +2,9 @@
 
 ## Not released yet
 
+- **F8** shows the list of your active build over the game: what you can get now, what is still missing and what is ready. The Settings page has a switch for it.
+- The card of the item that you look at is now on **F9**. It was on F8.
+- The lists over the game follow at once when you save, choose or delete a build.
 - When you trade with a merchant in the game, a list next to the shop shows what is worth a look there, and why. Those items get a gold frame. The Settings page has a switch for it.
 - **Next stop** and the F7 list use your highlight reasons for what shops sell, such as a high roll or better than what you wear.
 - A new highlight reason: a higher item level than what you wear.

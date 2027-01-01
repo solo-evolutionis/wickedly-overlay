@@ -1,4 +1,4 @@
-import { itemRow, panelHost } from "../card.js";
+import { cardOf, itemRow, panelHost } from "../card.js";
 import { el, emptyState, markCurrent, plural, sideButton } from "../dom.js";
 import { post, request, store } from "../store.js";
 import { refreshHeader, tell } from "../main.js";
@@ -6,7 +6,6 @@ import { showDonorFinder } from "./donor-finder.js";
 import { showEditor } from "./build-editor.js";
 
 const STATUS = { done: "On this item", have: "You have it", get: "Get it now", later: "Later", missing: "Not found" };
-const cardOf = (id) => store.items.find((card) => card.id === id);
 
 export function renderBuilds(main, wanted) {
   const panel = panelHost();

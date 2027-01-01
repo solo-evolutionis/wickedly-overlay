@@ -22,7 +22,7 @@ class CardDrawer:
 
     def __init__(self, window: webview.Window) -> None:
         self._window = window
-        self._lock = threading.Lock()  # the pickup card, the shop list and the item card draw on their own threads
+        self._lock = threading.Lock()  # the pickup card, the lists and the item card draw on their own threads
         self._view: Any = None
 
     def draw(self, address: str, scale: float, width: int, height: int) -> Image.Image:

@@ -72,7 +72,7 @@ def test_both_sticks_count_once_and_only_while_the_app_listens(monkeypatch):
     def press(new_buttons: int) -> bool:
         nonlocal buttons
         buttons = new_buttons
-        return keys.were_pressed()
+        return keys.was_pressed()
 
     left_stick, right_stick = 0x0040, 0x0080
     assert not press(left_stick | right_stick)

@@ -23,6 +23,8 @@ const STAT_ICONS = [
   [/barrier/, "barrier"], [/power/, "power"], [/damage/, "damage"],
 ];
 
+export const cardOf = (id) => store.items.find((card) => card.id === id);
+
 export const reasonsFor = (card) => store.highlights[card.key] ?? [];
 
 export const adviceFor = (card) => store.builds.advice?.cards[card.id] ?? null;

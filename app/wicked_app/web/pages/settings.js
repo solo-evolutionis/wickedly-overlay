@@ -157,7 +157,7 @@ export function renderSettings(main) {
           "section",
           { class: "group" },
           el("h2", {}, "Item card over the game"),
-          el("p", {}, status.overlay.itemCard.on ? "On. In the game, open the details of an item and press F8. The card stays and follows you to the next item. Press F8 again to close it." : "Off."),
+          el("p", {}, status.overlay.itemCard.on ? "On. In the game, open the details of an item and press F9. The card stays and follows you to the next item. Press F9 again to close it." : "Off."),
           status.overlay.itemCard.error && el("p", { class: "group-error" }, status.overlay.itemCard.error),
           overlaySwitch("item-card", status.overlay.itemCard.on, "The item card"),
           el("p", { class: "group-note" }, "While the card is open, the app reads the item name from pictures of the game window, a few times a second. It does not save the pictures. An item that you just picked up can be shown after the next save."),
@@ -171,6 +171,16 @@ export function renderSettings(main) {
           status.overlay.shopList.error && el("p", { class: "group-error" }, status.overlay.shopList.error),
           overlaySwitch("shop-list", status.overlay.shopList.on, "The shop list"),
           el("p", { class: "group-note" }, "The list shows what to buy and trade, per merchant. It follows your save, so a trade that you just made can stay in the list for half a minute."),
+        ),
+      status.overlay.possible &&
+        el(
+          "section",
+          { class: "group" },
+          el("h2", {}, "Build list over the game"),
+          el("p", {}, status.overlay.buildList.on ? "On. In the game, press F8. Press F8 again to close the list." : "Off."),
+          status.overlay.buildList.error && el("p", { class: "group-error" }, status.overlay.buildList.error),
+          overlaySwitch("build-list", status.overlay.buildList.on, "The build list"),
+          el("p", { class: "group-note" }, "The list shows what your active build still needs, and what you can get now. It uses the same place as the shop list, so opening one closes the other."),
         ),
       status.overlay.possible &&
         el(

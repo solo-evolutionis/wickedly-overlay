@@ -7,6 +7,9 @@ from app.wicked_app.api import create_app
 from app.wicked_app.builds import build_advice
 from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress
 from app.wicked_app.equipment import SLOT_FLAGS
+from app.wicked_app.item_card import ItemCard
+from app.wicked_app.key_lists import KeyList
+from app.wicked_app.pickups import PickupOverlay
 from app.wicked_app.settings import AppSettings
 
 
@@ -80,6 +83,25 @@ def test_a_donor_that_breaks_a_rule_is_not_used(donor):
 
     assert _statuses(advice) == {"health": "missing"}
     assert "donor" not in advice["cards"]
+
+
+@pytest.mark.parametrize(
+    ("place", "embers", "is_now", "wait"),
+    [
+        ("bag", 0, False, "Keep as donor. Needs an Essence Ember."),
+        ("shop", 0, False, "Needs an Essence Ember."),
+        ("bag", 1, True, ""),
+        ("shop", 1, True, ""),
+        ("later", 1, False, ""),
+    ],
+)
+def test_a_donor_is_for_now_only_with_an_essence_ember(place, embers, is_now, wait):
+    donor = _card("donor", slot="gloves", place=place, effects=[_effect("health")])
+    ember = _card("ember", slot=None, name="Essence Ember", quantity=embers)
+
+    [effect] = _advice([_piece(effects=["health"])], [_card("cap", place="equipped"), donor, ember])["pieces"][0]["effects"]
+
+    assert (effect["isNow"], effect["wait"]) == (is_now, wait)
 
 
 def test_an_exalted_item_takes_no_enchantments():
@@ -183,6 +205,20 @@ def test_builds_are_saved_and_one_is_active(tmp_path: Path):
     assert [(build["name"], build["active"]) for build in remaining["builds"]] == [("Storm two", True)]
     assert client.post("/api/builds", json={"id": 99, "name": "Lost"}).status_code == 404
     assert client.post("/api/builds", json={"name": "Bad", "pieces": [{"slot": "hat"}]}).status_code == 422
+
+
+def test_a_changed_build_draws_the_lists_again_but_shows_no_pickup_card(tmp_path: Path, monkeypatch):
+    woken = []
+    monkeypatch.setattr(KeyList, "save_was_read", lambda self: woken.append(self._name))
+    monkeypatch.setattr(ItemCard, "save_was_read", lambda self: woken.append("item card"))
+    monkeypatch.setattr(PickupOverlay, "save_was_read", lambda self: woken.append("pickup card"))
+    client = TestClient(create_app(AppSettings(data_root=tmp_path / "data")))
+
+    [build] = client.post("/api/builds", json={"name": "Storm"}).json()["builds"]
+    client.post(f"/api/builds/{build['id']}/activate")
+    client.delete(f"/api/builds/{build['id']}")
+
+    assert woken == ["shop list", "build list", "item card"] * 3
 
 
 def test_class_progress_joins_the_game_and_the_save(tmp_path: Path):

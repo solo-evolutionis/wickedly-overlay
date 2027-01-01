@@ -30,7 +30,7 @@ PM_REMOVE = 1
 QS_ALLINPUT = 0x04FF
 WM_HOTKEY = 0x0312
 MOD_NOREPEAT = 0x4000
-VK_F7, VK_F8 = 0x76, 0x77
+VK_F7, VK_F8, VK_F9 = 0x76, 0x77, 0x78
 BOTH_STICKS = 0x0040 | 0x0080
 CONTROLLERS = 4
 SECONDS_BETWEEN_CONTROLLER_SEARCHES = 3.0
@@ -216,6 +216,7 @@ class HotKey:
     def __init__(self, key: int) -> None:
         self._key = key
         self._is_listening = False
+        self.is_taken = False
 
     def listen(self, is_wanted: bool) -> bool:
         """False when another program already has the key."""
@@ -223,7 +224,8 @@ class HotKey:
             return True
         self._is_listening = is_wanted
         if is_wanted:
-            return bool(user32.RegisterHotKey(None, self._key, MOD_NOREPEAT, self._key))
+            self.is_taken = not user32.RegisterHotKey(None, self._key, MOD_NOREPEAT, self._key)
+            return not self.is_taken
         user32.UnregisterHotKey(None, self._key)
         return True
 
@@ -241,8 +243,8 @@ class ListKeys(HotKey):
         self._next_search = 0.0
         self._were_sticks_down = False
 
-    def were_pressed(self) -> bool:
-        is_key_pressed = self.was_pressed()
+    def was_pressed(self) -> bool:
+        is_key_pressed = super().was_pressed()
         are_sticks_down = self._is_listening and self._buttons() & BOTH_STICKS == BOTH_STICKS
         is_new_press = are_sticks_down and not self._were_sticks_down
         self._were_sticks_down = are_sticks_down
@@ -371,7 +373,7 @@ class OverlayWindow:
 
     def __init__(self) -> None:
         use_real_pixels()
-        self._class_name = f"{WINDOW_CLASS}{id(self)}"  # the list and a pickup card can be open together
+        self._class_name = f"{WINDOW_CLASS}{id(self)}"  # a list and a card can be open together
         self._procedure = WindowProcedure(user32.DefWindowProcW)
         self._instance = kernel32.GetModuleHandleW(None)
         window_class = WindowClass(procedure=self._procedure, instance=self._instance, class_name=self._class_name)

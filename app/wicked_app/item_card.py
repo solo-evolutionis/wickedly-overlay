@@ -128,7 +128,7 @@ class ScreenReader:
 
 
 class ItemCard:
-    """F8 opens the card of the item that the game shows, and the card follows you to the next item. F8 again closes it."""
+    """F9 opens the card of the item that the game shows, and the card follows you to the next item. F9 again closes it."""
 
     def __init__(
         self,
@@ -200,14 +200,14 @@ class ItemCard:
         from . import overlay  # needs Windows
 
         overlay.use_real_pixels()
-        key = overlay.HotKey(overlay.VK_F8)
+        key = overlay.HotKey(overlay.VK_F9)
         window = shown = None
         next_look = 0.0
         is_warm = False
         while not self._is_stopped:
             is_in_game = self.is_on and overlay.is_game_in_front()
             if not key.listen(is_in_game):
-                self.error = "Another program uses F8."
+                self.error = "Another program uses F9."
             is_pressed = key.was_pressed()
             try:
                 if is_in_game and not is_warm:  # the first reading is slow, so do it before the player asks

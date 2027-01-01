@@ -133,6 +133,16 @@ def test_the_highlights_in_the_shop_can_be_switched_and_stay_so(tmp_path):
     assert TestClient(create_app(settings)).get("/api/status").json()["overlay"]["shopHighlights"]["on"] is False
 
 
+def test_the_build_list_can_be_switched_and_stays_so(tmp_path):
+    settings = AppSettings(data_root=tmp_path, game_install=tmp_path / "game", save_root=None)
+    client = TestClient(create_app(settings))
+    assert client.get("/api/status").json()["overlay"]["buildList"] == {"on": True, "error": ""}
+
+    overlay = client.post("/api/overlay", json={"option": "build-list", "on": False}).json()
+    assert (overlay["buildList"]["on"], overlay["shopList"]["on"]) == (False, True)
+    assert TestClient(create_app(settings)).get("/api/status").json()["overlay"]["buildList"]["on"] is False
+
+
 def test_a_card_that_fails_does_not_stop_the_next_one(tmp_path, monkeypatch):
     shown, is_done = [], threading.Event()
 
@@ -162,10 +172,11 @@ def test_the_cards_can_be_turned_off_and_stay_off(tmp_path, monkeypatch):
     client.post("/api/overlay", json={"option": "pickup-cards", "on": False})
 
     overlay = TestClient(create_app(settings)).get("/api/status").json()["overlay"]
-    assert {name: overlay[name] for name in ("possible", "pickupCards", "shopList", "itemCard")} == {
+    assert {name: overlay[name] for name in ("possible", "pickupCards", "shopList", "buildList", "itemCard")} == {
         "possible": False,
         "pickupCards": {"on": False, "error": ""},
         "itemCard": {"on": True, "error": ""},
         "shopList": {"on": True, "error": ""},
+        "buildList": {"on": True, "error": ""},
     }
     assert client.post("/api/overlay/example").status_code == 409
