@@ -1,49 +1,90 @@
 # Wickedly Overlay
 
-A companion app for *No Rest for the Wicked* on Windows. It reads your save and shows what you own, how good the rolls are, what to buy or trade, and what your build still needs. Cards over the game show useful pickups.
+[![Latest version](https://img.shields.io/github/v/release/solo-evolutionis/wickedly-overlay?label=version)](https://github.com/solo-evolutionis/wickedly-overlay/releases/latest)
+[![Tests](https://github.com/solo-evolutionis/wickedly-overlay/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/solo-evolutionis/wickedly-overlay/actions/workflows/tests.yml)
 
-![The list of your items with the strength of each roll](docs/items.png)
+**Know what to buy, keep and look for next in *No Rest for the Wicked*, without leaving the game.**
 
-This is an unofficial fan project. It is not connected to Moon Studios. It only reads the game and your save, and never changes them. Use it at your own risk.
+The app reads your own save. It knows your items, your rolls, your shops and your build, so its advice is about your character and not about a general list. You see it over the game, or in a window next to it.
 
-This repository contains no game files. The app reads names, values and pictures from your own installed game and keeps them on your PC. The pictures on this page therefore show letters where the app shows the pictures of the game.
+![Three lists over the game: F7 shows what each shop has for you, F8 what your build still needs, and F9 how good one item is](docs/over-the-game.png)
+
+*On your PC you see the pictures and letters of the game here. They belong to Moon Studios, so this page shows plain letters.*
+
+## What it answers
+
+| Your question | Where you find the answer |
+|---|---|
+| Is this drop any good? | Each enchantment shows its roll, the best roll at that item level and the best in the game. |
+| Which shop is worth a visit? | **Next stop** lists the shops that you have met, with what they sell now. It also has trades, active bounties and challenges, and what you sold. |
+| What does my build still need? | **Builds** starts with your next steps, and says where missing items come from. It compares your build with everything that you own. Make one yourself, or paste a planner link of [No Muffins for the Wicked](https://nomuffinsforthewicked.com). |
+| Can I use the enchantment of this item? | The app names the donors for your build, and says what it costs to move an enchantment. |
+| What exists at all? | **Database** has every item and enchantment of your installed game. |
+
+![Next stop: Mira and Meri have four items for the build, and the other shops are listed with what they have](docs/next-stop.png)
 
 ## Install
 
-You need the game from Steam, Windows 10 or 11, and access to this repository on GitHub.
-
-1. Download `install.ps1` from this repository.
-2. Open PowerShell in the folder of that file and run:
+You need Windows 10 or 11 and the game from Steam. Open PowerShell and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
+irm https://raw.githubusercontent.com/solo-evolutionis/wickedly-overlay/main/install.ps1 | iex
 ```
 
-The script installs Git and [uv](https://docs.astral.sh/uv/) when they are missing, adds WebView2 when Windows does not have it, downloads the app to `%LOCALAPPDATA%\WickedlyOverlay`, and puts `Wickedly Overlay` on your desktop. GitHub can ask you to sign in once.
+Then start **Wickedly Overlay** from your desktop. The first start reads your game, which takes about half a minute. Load your character once, and your items appear by themselves.
 
-## Use
+<details>
+<summary>What the command does</summary>
 
-Start `Wickedly Overlay` from your desktop. The first start reads your game, which takes about half a minute.
+[`install.ps1`](install.ps1) is short, so you can read it first. It:
 
-When you close the window, the app stays in the tray next to the clock, so the cards over the game still work. Click the icon to open the window again. Right-click it and choose `Quit` to stop the app.
+- installs [Git](https://git-scm.com) and [uv](https://docs.astral.sh/uv/) with `winget`, if you do not have them, and WebView2 if Windows does not have it
+- downloads the app to `%LOCALAPPDATA%\WickedlyOverlay`, with its own Python
+- puts a shortcut on your desktop
 
-- **F7**: what to buy and trade, per merchant.
-- **F8**: what your active build still needs, and what you can get now.
-- **F9**: how good the item is that you look at.
-- **In a shop**: a list shows what is worth a look, and marks on the items say what to do with them. This goes by itself.
-- **In the inventory, a chest and Buyback**: the same marks, also at the wanted lines in the details of an item.
+Run it again to repair the app.
 
-![A card for one item, with each roll in its range](docs/card.png)
+</details>
 
-## Update
+## Over the game
 
-The app looks for a new version when it starts. Go to `Settings`, `This app`, and choose `Update`. Your items, builds and settings stay.
+| Key | What you see |
+|---|---|
+| **F7**, or both sticks of a controller pressed in | What to buy and trade, per merchant |
+| **F8** | What your build still needs, and what you can get now |
+| **F9** | How good the item is that you look at |
 
-## Your data
+Press the key again to close it. Three things come by themselves:
 
-Everything stays on your PC in the `data` folder of the app. The app has no account and sends nothing. It uses the internet only to get its own updates from GitHub.
+- **You pick up something useful**: a card says what it is and why.
+- **You trade with a merchant**: a list shows what is worth a look there.
+- **You look at items**: marks say what to wear, use as a donor or take a gem from. They are in shops, your inventory and chests, and at the wanted enchantments of an item. This needs a 16:9 screen.
 
-## Settings for special cases
+You choose in **Settings** what shows and what counts as useful. When you close the window, the app stays next to the clock, so this still works. Right-click its icon and choose **Quit** to stop it.
+
+The app is in English. To read the screen, it needs the game in English too.
+
+## Your game and your data
+
+- **It only reads.** The app never changes the game or your saves. It reads the files of the game, a copy of your save and pictures of the game window. It does not touch the memory of the game and does not press keys for you.
+- **Your data stays on your PC.** There is no account, and the app sends nothing about you. It uses the internet only for its own updates: the app from GitHub, and the Python packages that it needs from PyPI.
+- **It is unofficial.** This is a fan project, not connected to Moon Studios. Use it at your own risk.
+- **No game files are in this repository.** The app takes names, values and pictures from your own installed game.
+
+## Update or remove
+
+The app looks for a new version when it starts. Choose **Update** in **Settings**. Your items, builds and settings stay. The [changelog](CHANGELOG.md) says what is new.
+
+To remove the app, quit it, and delete `%LOCALAPPDATA%\WickedlyOverlay` and the shortcut. Your builds are in that folder too.
+
+## Something is wrong?
+
+[Open an issue](https://github.com/solo-evolutionis/wickedly-overlay/issues) and say what you did, what you saw and what you expected. If the app stopped, `data\app.log` in its folder has the details. Read it before you share it, because it can have the name of your Windows user. Do not add your save: the name of the file has your Steam ID.
+
+<details>
+<summary>The game or the saves are in another folder</summary>
+
+Set one of these environment variables, and start the app again.
 
 | Variable | Use |
 |---|---|
@@ -51,14 +92,25 @@ Everything stays on your PC in the `data` folder of the app. The app has no acco
 | `WICKED_SAVE_ROOT` | Folder of the saves |
 | `WICKED_APP_DATA_ROOT` | Folder for the data of the app |
 
-## For developers
+</details>
+
+## Help to build it
+
+The app is Python with FastAPI and SQLite, and plain JavaScript without a build step.
 
 ```powershell
+git clone https://github.com/solo-evolutionis/wickedly-overlay.git
+cd wickedly-overlay
 uv sync
 uv run python scripts/run.py --open
 ```
 
-`AGENTS.md` has the rules and the checks, and `CONTEXT.md` the words that the app uses.
+Pull requests are welcome. For a large change, open an issue first.
+
+- [AGENTS.md](AGENTS.md) has the rules and the checks to run, and [CONTEXT.md](CONTEXT.md) the words that the app uses.
+- Start the title with the kind of change, such as `feat:` or `fix:`. The version number follows from it.
+- Never add game files, pictures of the game, saves or Steam IDs. A check refuses most of them.
+- The tests of a pull request start after the owner allows them.
 
 ## Licence
 

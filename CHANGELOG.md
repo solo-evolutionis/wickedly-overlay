@@ -43,6 +43,12 @@
 - Class traits have the name that the game shows, such as Suppress. Before, some had an old name from the game files, such as Rebuke. The app reads the game once more by itself for this.
 - The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
 
+## 1.1.1 (2027-01-01)
+
+### Fixed
+
+- Everyone can install the app now. The steps and the messages no longer ask for access on GitHub.
+
 ## 1.1.0 (2027-01-01)
 
 ### New
