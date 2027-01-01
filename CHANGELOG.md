@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+### Fixed
+
+- Everyone can install the app now. The steps and the messages no longer ask for access on GitHub.
+
 ## 1.1.0 (2027-01-01)
 
 ### New

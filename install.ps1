@@ -22,7 +22,7 @@ if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot 'start.pyw'))) {
     $Folder = $PSScriptRoot
 } elseif (-not (Test-Path (Join-Path $Folder 'start.pyw'))) {
     git clone $repository $Folder
-    if ($LASTEXITCODE -ne 0) { throw 'The app could not be downloaded. Check that your GitHub account may read the repository.' }
+    if ($LASTEXITCODE -ne 0) { throw 'The app could not be downloaded. Check your internet connection and run this script again.' }
 }
 
 # The app brings its own Python, whatever the uv settings of this PC are.

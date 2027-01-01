@@ -9,3 +9,6 @@ data/
 *.cerimal.bak*
 *.bundle
 quantumDatabase.bin
+
+# Saved pages of other sites.
+Build Pages/
