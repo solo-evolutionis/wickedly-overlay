@@ -23,6 +23,7 @@
 
 - **Builds** has one block per item, with its picture, also when you do not have the item yet. **Gems**, **Enchantments** and **Runes** each have their own list, and a gem says what it does.
 - **Builds** counts the gem slots of your item. It shows the gems that fit, and says for which gems there is no slot. When another gem is in the slot, it says how to take it out and if that destroys the item.
+- **F8** shows the same: the gems with their pictures, the slots of each item and which gem has to come out. What you have comes first. At the bottom is the weapon for your next trait.
 - The enchantments and runes of a legendary are no tasks any more, because you cannot change them.
 - Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
 - In a shop and in the inventory, **F7** and **F8** open at the right, so they do not cover your bag. In a chest there is no room for them, so they stay closed. In a shop, all lists make room while you compare an item. What you open with a key takes the place of the shop list, and the shop list returns when you close it.

@@ -66,12 +66,17 @@ CLASSES = [{"traits": [{"id": "1", "unlocked": True}, {"id": "2", "unlocked": Fa
 ADVICE = {
     "steps": [{"action": "Buy", "name": "Hat", "where": "Anna sells it now.", "piece": "Any helmet", "cardId": "hat"}],
     "wearNow": [],
+    "traitWeapons": [{"traits": ["Insulated"], "points": 10, "cost": 100, "weapon": {"name": "Pike"}}],
     "pieces": [
         {
             "name": "Any helmet",
+            "image": None,
+            "rarity": "magical",
+            "gemSlots": 1,
+            "makeRoom": "",
             "done": 1,
             "total": 4,
-            "base": {"status": "done", "cardId": "cap", "note": ""},
+            "base": {"status": "done", "cardId": "hat", "note": ""},
             "effects": [
                 {"label": "Health", "status": "get", "cardId": "hat", "note": "", "isNow": False},
                 {"label": "Focus", "status": "missing", "cardId": None, "note": "No donor"},
@@ -104,8 +109,11 @@ def _build_content(change=lambda build, advice, cards, classes, answers: None) -
         lambda build, advice, cards, classes, answers: advice["steps"][0].update(where="Bob sells it now."),
         lambda build, advice, cards, classes, answers: advice["wearNow"].append({"cardId": "hat", "note": "Wear it"}),
         lambda build, advice, cards, classes, answers: advice["pieces"][0]["base"].update(status="missing", note="Source not known."),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0].update(gemSlots=2),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0].update(makeRoom="Ruby is in the slot now."),
+        lambda build, advice, cards, classes, answers: advice["traitWeapons"][0].update(points=20),
     ],
-    ids=["need", "word", "count", "ember", "merchant", "build", "trait", "step", "wear", "source"],
+    ids=["need", "word", "count", "ember", "merchant", "build", "trait", "step", "wear", "source", "slots", "full slot", "points"],
 )
 def test_the_build_list_is_drawn_again_when_it_looks_different(change):
     assert _build_content(change) != _build_content()
