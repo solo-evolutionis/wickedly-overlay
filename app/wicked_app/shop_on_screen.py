@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import lru_cache
+from itertools import takewhile
 from operator import itemgetter, mul
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -28,6 +29,7 @@ LEAST_BLUE = 18  # behind a magical item, more blue than red
 SAME_ITEM = 0.6
 SAME_SHOP = 0.6
 SHOP_LEAD = 0.1  # how much better the shop must fit than the next one
+LEAST_ITEMS = 2  # enough to know a shop whose other items were just sold
 
 Area = tuple[int, int, int, int]
 Icon = tuple[Callable[[bytes], tuple[int, ...]], list[float], float, list[int]]
@@ -79,7 +81,19 @@ class ShopGrid:
         scores = self._scores({merchant: images[merchant] for merchant in nearest}, self._fit)
         best = max(scores, key=scores.get, default=None)
         others = [score for merchant, score in scores.items() if merchant != best]
-        return best if best and scores[best] >= max([SAME_SHOP, *(score + SHOP_LEAD for score in others)]) else None
+        if best and scores[best] >= max([SAME_SHOP, *(score + SHOP_LEAD for score in others)]):
+            return best
+        return self._merchant_of_the_first_items(images)
+
+    def _merchant_of_the_first_items(self, images: dict[str, set[str]]) -> str | None:
+        """Items that you buy leave the screen before they leave the save. The items that are left move to the first places."""
+        known = {
+            merchant: sum(1 for _ in takewhile(lambda place: any(self._fit(place, image) >= SAME_ITEM for image in sold), range(len(self._places))))
+            for merchant, sold in images.items()
+        }
+        most = max(known.values(), default=0)
+        best = [merchant for merchant, count in known.items() if count == most]
+        return best[0] if most >= LEAST_ITEMS and len(best) == 1 else None
 
     def _scores(self, images: dict[str, set[str]], read_fit: Callable[[int, str], float]) -> dict[str, float]:
         """How much of the stock of each merchant is on the screen. What shines through the empty places does not matter."""

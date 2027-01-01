@@ -84,6 +84,7 @@ def test_nothing_is_shown_outside_a_shop_or_on_another_shape(game):
 
 
 def test_the_items_are_compared_again_only_after_a_change(game):
+    game.items = {0: [HAT], 1: [CAP]}
     game.look()
     _look_again_at_items(game)
     assert game.grids == 1
@@ -118,6 +119,16 @@ def test_the_list_goes_away_with_the_shop(game):
     game.look()
     assert len(game.shown) == 1
     assert len(game.drawn) == 1
+
+
+def test_the_list_has_only_items_that_are_on_the_screen(game):
+    game.items = {0: [HAT], 1: [CAP]}
+    game.look()
+    game.items, game.colour = {0: [CAP]}, "#808080"  # you buy the hat, and the save still has it in the shop
+    _look_again_at_items(game)
+
+    assert game.drawn == ["/overlay?list=1&shop=Anna&item=hat", "/overlay?list=1&shop=Anna"]
+    assert len(game.shown) == 1
 
 
 def test_only_items_with_a_reason_get_a_frame(game, monkeypatch):

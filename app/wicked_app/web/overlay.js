@@ -100,14 +100,14 @@ function shopList(stops, quiet) {
   );
 }
 
-function offersWorthALook(shop) {
+function offersWorthALook(shop, onScreen) {
   const groups = buildStops().find(({ name }) => name === shop)?.groups;
-  const offers = groups ? [...groups.wanted, ...groups.highlighted].filter((card) => reasonsFor(card).length) : [];
+  const offers = groups ? [...groups.wanted, ...groups.highlighted].filter((card) => onScreen.includes(card.key) && reasonsFor(card).length) : [];
   return { name: shop, offers, trades: offers.filter((card) => card.place === "trade"), rows: offers.length };
 }
 
-async function showOneShop(shop) {
-  const stop = offersWorthALook(shop);
+async function showOneShop(shop, onScreen) {
+  const stop = offersWorthALook(shop, onScreen);
   const draw = () => document.body.replaceChildren(el("article", { class: "shop-list is-one-shop" }, stop.offers.length ? shopSection(stop) : el("p", {}, `${shop} has nothing worth a look now.`)));
   draw();
   await document.fonts.ready;
@@ -137,7 +137,7 @@ async function showShopList() {
 }
 
 if (query.has("shop")) {
-  await showOneShop(query.get("shop"));
+  await showOneShop(query.get("shop"), query.getAll("item"));
 } else if (query.has("list")) {
   await showShopList();
 } else if (query.has("sheet")) {

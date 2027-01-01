@@ -85,6 +85,15 @@ def test_two_shops_that_sell_the_same_give_no_merchant(assets):
     assert ShopGrid(_shop(assets, ["axe", "bow", "cap"]), assets).merchant(cards) is None
 
 
+@pytest.mark.parametrize("left", [["axe", "bow"], ["dagger", "cap"], ["egg", "gem"]])
+def test_a_shop_is_known_after_you_buy_half_of_it(assets, left):
+    assert ShopGrid(_shop(assets, left), assets).merchant(_cards()) == ("Anna" if left[0] in SOLD["Anna"] else "Bert")
+
+
+def test_one_item_is_not_enough_to_know_a_shop(assets):
+    assert ShopGrid(_shop(assets, ["axe"]), assets).merchant(_cards()) is None
+
+
 def test_the_colour_tells_twins_apart(assets):
     twins = [{"key": key, "merchant": "Anna", "image": "axe.png", "rarity": rarity} for key, rarity in (("plain", "common"), ("one", "magical"), ("two", "magical"))]
     grid = ShopGrid(_shop(assets, ["axe", "axe", "axe"], magical={0, 2}), assets)

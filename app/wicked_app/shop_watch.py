@@ -118,7 +118,8 @@ class ShopWatch:
         sold = [card for card in cards if card["merchant"] == merchant]
         items = grid.items(sold)
         self._show_frames(overlay, game, picture.size, [place for place, same in items.items() if any(reasons.get(card["key"]) for card in same)])
-        self._show_list(overlay, game, merchant, [card for card in sold if reasons.get(card["key"])], reasons)
+        on_screen = {card["key"] for same in items.values() for card in same}  # the save still has what you just bought
+        self._show_list(overlay, game, merchant, [card for card in sold if card["key"] in on_screen and reasons.get(card["key"])], reasons)
 
     def _show_frames(self, overlay: Any, game: tuple[int, int, int, int], size: tuple[int, int], places: list[int]) -> None:
         if not places:
@@ -136,7 +137,7 @@ class ShopWatch:
         content = json.dumps([scale, merchant, [(card, reasons[card["key"]]) for card in offers]], sort_keys=True)
         picture = self._pictures.get(content)
         if picture is None:
-            query = urlencode({"list": 1, "shop": merchant})
+            query = urlencode([("list", 1), ("shop", merchant), *(("item", card["key"]) for card in offers)])
             picture = overlay.draw_card(f"{self._address}/overlay?{query}", self._work_dir, scale)
             self._pictures = {content: picture}
         self._list_window = self._list_window or overlay.OverlayWindow()
