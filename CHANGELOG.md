@@ -2,6 +2,7 @@
 
 ## Not released yet
 
+- Enchantment names show an X for each number, such as "Gain Taint for X seconds". Before, they said "Gain Taint for seconds".
 - **Builds** counts only what the build asks for. "Any helmet" was ready as soon as you wore one.
 - **Builds**, **New build** can read a No Muffins for the Wicked planner link. Paste it, check the items, enchantments, gems, runes and traits, and save. A link to their builds is next to it, and opens in your browser.
 - A build can have traits. The build page shows which ones you have unlocked, and what the others cost.

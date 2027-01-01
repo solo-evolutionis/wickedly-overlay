@@ -41,6 +41,12 @@ def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     ]
 
 
+def name_effects(builds: list[dict[str, Any]], labels: dict[str, Any]) -> None:
+    """A saved build keeps the name that an enchantment had then. Show the name of today."""
+    for effect in (effect for build in builds for piece in build["pieces"] for effect in piece["effects"]):
+        effect["label"] = labels.get(effect["key"], effect["label"])
+
+
 def save_build(
     connection: sqlite3.Connection, name: str, pieces: list[dict[str, Any]], traits: list[dict[str, Any]], build_id: int | None = None
 ) -> int:

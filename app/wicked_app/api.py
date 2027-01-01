@@ -30,7 +30,7 @@ from .database import (
     replace_merchant_sources,
 )
 from .local_only import LocalOnly
-from .lookup import lookup
+from .lookup import enchantment_labels, lookup
 from .file_safety import safe_relative_name
 from .planner_link import read_planner_link
 from .pickups import OWN_PLACES, PickupOverlay, Pickups
@@ -48,7 +48,7 @@ from .settings import AppSettings, project_root
 from .shop_list import ShopList, shop_list_content
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, save_build
+from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build
 from .equipment import SLOT_FLAGS
 from .game_rules import add_game_rules, read_game_rules
 from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
@@ -253,6 +253,7 @@ def create_app(
         cards = _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
+        name_effects(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)))
         active = next((build for build in builds if build["active"]), None)
         return {
             "builds": builds,

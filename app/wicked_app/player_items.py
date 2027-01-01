@@ -13,6 +13,7 @@ from .database import (
     _clean_modifier_display_name,
     _modifier_quality_score,
     list_owned_items,
+    show_numbers_as_x,
 )
 from .equipment import slot_of
 from .game_ui import face_file_name
@@ -199,10 +200,11 @@ def _place(source_kind: str | None, raw: dict[str, Any]) -> str:
 
 def _effect(modifier: dict[str, Any], shown: dict[str, Any]) -> dict[str, object]:
     template = str(modifier.get("template") or modifier.get("display_name") or "")
-    label = _clean_modifier_display_name(template, template)
+    key, label = _clean_modifier_display_name(template, template).lower(), show_numbers_as_x(template)
     known = not (modifier.get("decodeStatus") == "owned_roll_not_decoded" and modifier.get("template") is None)
     if not known:
         label = template = "One effect that the app cannot read yet"
+        key = label.lower()
     value, note = str(shown.get("displayText") or ""), ""
     value = value.split(" (range ")[0]
     if found := BONUS_NOTE.search(value):
@@ -212,9 +214,9 @@ def _effect(modifier: dict[str, Any], shown: dict[str, Any]) -> dict[str, object
     limits = shown.get("range") or {}
     score = None if shown.get("fixed") else _modifier_quality_score(modifier, shown)
     return {
-        "key": label.lower(),
+        "key": key,
         "label": label,
-        "text": PLACEHOLDER.sub(value, template, count=1) if value else label,
+        "text": show_numbers_as_x(PLACEHOLDER.sub(value, template, count=1)) if value else label,
         "value": value,
         "range": None if score is None else limits.get("displayText"),
         "score": None if score is None else round(score * 100),

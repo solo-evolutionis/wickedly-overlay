@@ -434,6 +434,11 @@ def _clean_modifier_display_name(template: Any, fallback: Any) -> str:
     return cleaned or str(fallback or template).strip()
 
 
+def show_numbers_as_x(template: str) -> str:
+    """The text with an X for each number. Without them, "for {1} seconds" would read "for seconds"."""
+    return re.sub(r"\{\d+\}", "X", template)
+
+
 def clear_game_catalogue_snapshot(connection: sqlite3.Connection) -> None:
     connection.execute("update owned_items set catalogue_id = null")
     connection.execute("delete from catalogue_items")

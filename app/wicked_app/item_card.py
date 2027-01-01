@@ -68,7 +68,7 @@ def _plain(text: str) -> str:
 
 
 def _without_numbers(text: str) -> str:
-    return " ".join(re.sub(r"\d+", " ", text).split())
+    return " ".join(re.sub(r"\d+|\bx\b", " ", text).split())  # the app writes X for a number that it does not know
 
 
 def _name_in(line: str, names: Iterable[str]) -> str | None:

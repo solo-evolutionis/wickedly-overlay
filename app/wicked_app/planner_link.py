@@ -10,7 +10,7 @@ from typing import Any
 from .builds import trait_name
 from .equipment import fits_slot, slot_of
 from .game_rules import asset_guid
-from .lookup import RAW_NAME, effect_label
+from .lookup import RAW_NAME, effect_key, effect_label
 from .merchants import readable_name
 
 
@@ -56,13 +56,13 @@ def read_planner_link(connection: sqlite3.Connection, look: dict[str, Any], text
                 continue
             rarity = RARITIES[gear["rarity"]]
             effects, skipped = {}, []
-            for label in find("enchantment", gear["enchantments"]):
-                entries = [enchantments.get((label.lower(), allowed)) for allowed in ENCHANTMENT_RARITIES[rarity]]
+            for wanted in find("enchantment", gear["enchantments"]):
+                entries = [enchantments.get((wanted["key"], allowed)) for allowed in ENCHANTMENT_RARITIES[rarity]]
                 entry = next((entry for entry in entries if entry and fits_slot(entry["fits"], slot)), None)
                 if entry:
                     effects[entry["key"]] = {"key": entry["key"], "label": entry["label"]}
                 else:
-                    skipped.append(label.rstrip("."))
+                    skipped.append(wanted["label"].rstrip("."))
             shown_name = item["name"] or f"Any {slot}"
             if skipped:
                 notes.append(f"Left out for {shown_name}, because a build here cannot ask for it: {'; '.join(skipped)}")
@@ -207,8 +207,9 @@ def _known_ids(connection: sqlite3.Connection, look: dict[str, Any]) -> dict[str
         if guid is None:
             continue
         if row["record_type"] == "enchantment-ref":
-            if label := effect_label(json.loads(row["modifier_data"])):
-                known["enchantment"][_link_id(f"e:{guid}")] = label
+            data = json.loads(row["modifier_data"])
+            if key := effect_key(data):
+                known["enchantment"][_link_id(f"e:{guid}")] = {"key": key, "label": effect_label(data)}
         elif row["record_type"] in ("item", "rune"):
             item = items.get(row["catalogue_id"]) or _hidden_item(row)
             known["item"][_link_id(f"i:{guid}")] = item

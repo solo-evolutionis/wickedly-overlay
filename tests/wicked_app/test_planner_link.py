@@ -196,3 +196,17 @@ def test_builds_of_an_older_version_get_a_place_for_traits(tmp_path: Path):
     initialize_database(connection)
 
     assert connection.execute("select name, traits from builds").fetchone()[:] == ("Old", "[]")
+
+
+def test_a_name_shows_its_numbers_as_x_also_in_a_build_from_before(client, tmp_path):
+    connection = connect_database(tmp_path / "data" / "wicked.sqlite3")
+    upsert_catalogue_item(connection, _record("enchantment-ref", 24, "taint", text="Gain Taint for {0} seconds after Kill", fits=18))
+    connection.close()
+    key = "gain taint for seconds after kill"
+    old = {"name": "Old", "pieces": [{"slot": "helmet", "effects": [{"key": key, "label": "Gain Taint for seconds after Kill"}]}]}
+
+    [hood] = _read(client, _code(gear={HELMET: _gear("i:12", BLUE, ["e:24"])})).json()["build"]["pieces"]
+    [need] = client.post("/api/builds", json=old).json()["advice"]["pieces"][0]["effects"]
+
+    assert hood["effects"] == [{"key": key, "label": "Gain Taint for X seconds after Kill"}]
+    assert need["label"] == "Gain Taint for X seconds after Kill"
