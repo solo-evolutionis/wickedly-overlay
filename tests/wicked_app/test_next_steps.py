@@ -27,7 +27,7 @@ def _crest(**changes):
 
 def _mage(points, **unlocks):
     entry = {"id": "1", "name": "Focus Mind", "cost": 100, "unlocked": False}
-    return {"name": "Mage", "points": points, "traits": [], "runes": [], **{kind: [entry] for kind in unlocks}}
+    return {"number": 7, "name": "Mage", "points": points, "traits": [], "runes": [], **{kind: [entry] for kind in unlocks}}
 
 
 @pytest.mark.parametrize(
@@ -66,11 +66,11 @@ def test_what_you_can_do_now_comes_first_and_there_are_three_steps():
     assert [step[:2] for step in steps] == [("Buy", "mitts"), ("Find", "band"), ("Get shop level 4", "crest")]
 
 
-@pytest.mark.parametrize(("points", "action"), [(100, "Unlock"), (99, "Earn points")])
-def test_a_trait_is_a_step_when_it_is_locked(points, action):
+@pytest.mark.parametrize(("points", "action", "weapon"), [(100, "Unlock", ""), (99, "Earn points", " No weapon known.")])
+def test_a_trait_is_a_step_when_it_is_locked(points, action, weapon):
     steps = _steps([], [], {}, [_mage(points, traits=True)], traits=[{"id": "1", "name": "Focus Mind"}])
 
-    assert steps == [(action, "Focus Mind", f"Mage class trait, 100 points. You have {points}.")]
+    assert steps == [(action, "Focus Mind", f"Mage class trait, 100 points. You have {points}.{weapon}")]
 
 
 def test_random_loot_is_a_step_only_without_something_better():

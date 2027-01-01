@@ -89,6 +89,7 @@ function showNeeds(work, panel, build, advice, { edit, remove }) {
     ...advice.pieces.map((piece) => pieceNeeds(piece, panel)),
     advice.anyItem.length ? el("p", { class: "group group-note" }, `The build names no ${new Intl.ListFormat("en-GB", { type: "disjunction" }).format(new Set(advice.anyItem))}, so any will do.`) : "",
     build.traits.length ? traitNeeds(build.traits) : "",
+    advice.traitWeapons.length ? traitWeapons(advice.traitWeapons, panel) : "",
     ...(build.pieces.length ? [] : [emptyState("This build is empty", "Add the items of your build.", el("button", { type: "button", class: "button", onclick: () => edit(build) }, "Add items"))]),
   );
   const first = advice.pieces.map((piece) => cardOf(piece.base.cardId)).find(Boolean);
@@ -171,6 +172,19 @@ function traitNeeds(traits) {
     return unlockRow(source.traits.find(({ id }) => id === trait.id), source.points, `${source.name}: `);
   });
   return el("section", { class: "group" }, el("h2", {}, "Traits"), el("ul", { class: "unlocks" }, rows));
+}
+
+function traitWeapons(entries, panel) {
+  const row = ({ traits, points, cost, weapon, ...entry }) => {
+    const card = cardOf(weapon?.cardId);
+    const text = [
+      weapon && partSlot({ ...weapon, rarity: card?.rarity }, "slot-small"),
+      el("span", { class: "part-text" }, weapon ? weapon.name : "No weapon known.", weapon && el("small", {}, weapon.where)),
+      el("span", { class: "part-text is-right" }, entry.class, el("small", {}, `${traits.join(", ")}: ${points} of ${cost} points`)),
+    ];
+    return el("li", { class: "need" }, card ? el("button", { type: "button", class: "part-line", "data-card": card.key, onclick: (event) => panel.showCard(card, event.currentTarget) }, text) : el("div", { class: "part-line" }, text));
+  };
+  return el("section", { class: "group" }, el("h2", {}, "Weapons that earn your traits"), el("p", { class: "group-note" }, "The weapon in your hand decides which class gets the points."), el("ul", { class: "needs" }, entries.map(row)));
 }
 
 function showClasses(work, classes) {

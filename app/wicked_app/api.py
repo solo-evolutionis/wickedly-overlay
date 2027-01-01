@@ -52,6 +52,7 @@ from .settings import AppSettings, project_root
 from .screen_watch import ON_SCREENS, ScreenWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
+from .class_weapons import weapons_by_class
 from .builds import TRAIT_NAMES, activate_build, build_advice, class_progress, delete_build, list_builds, name_parts, part_facts, save_build, wearable_items
 from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
@@ -120,7 +121,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 11  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 12  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -271,7 +272,8 @@ def create_app(
         protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
         sources = ItemSources(_cached_db_payload("item-sources", (), lambda: item_sources(connection)), cards)
         facts = _cached_db_payload("part-facts", (), lambda: part_facts(connection))
-        advice = build_advice(active, cards, classes, protected, sources, facts) if active else None
+        weapons = _cached_db_payload("class-weapons", (), lambda: weapons_by_class(connection))
+        advice = build_advice(active, cards, classes, protected, sources, facts, weapons) if active else None
         answers = item_answers(cards, advice, enabled_reasons())
         if advice:
             del advice["cards"]

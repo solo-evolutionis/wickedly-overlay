@@ -75,7 +75,7 @@ def _base_steps(piece: dict[str, Any], need: dict[str, Any], base: dict[str, Any
         if base["place"] != "equipped" and base.get("heroLevel") is None:
             yield Step(WEAR, "Wear", base["name"], PLACES[base["place"]], base)
     elif need["status"] in ("get", "later") and has_rarity(piece, base):
-        yield from _card_steps(base)
+        yield from card_steps(base)
     elif piece.get("catalogueId"):
         yield from _source_steps(piece["catalogueId"], piece["name"], piece["rarity"], sources)
 
@@ -85,7 +85,7 @@ def _effect_steps(need: dict[str, Any], card: dict[str, Any] | None, _sources: I
         if tier(card) == HAVE:
             yield Step(GEM, "Move", need["label"], f"From {card['name']}, with an Essence Ember. That destroys {card['name']}.", card)
         else:
-            yield from _card_steps(card, f" Donor for {need['label']}.")
+            yield from card_steps(card, f" Donor for {need['label']}.")
 
 
 def _gem_steps(need: dict[str, Any], card: dict[str, Any] | None, sources: ItemSources) -> Iterator[Step]:
@@ -95,7 +95,7 @@ def _gem_steps(need: dict[str, Any], card: dict[str, Any] | None, sources: ItemS
         is_loose = card["name"] == need["name"]
         yield Step(GEM, "Put in" if is_loose else "Take out", need["name"], "You have it. Eleanor puts it in." if is_loose else need["note"], card)
     elif need["status"] in ("get", "later"):
-        yield from _card_steps(card, "" if card["name"] == need["name"] else f" It has {need['name']}.")
+        yield from card_steps(card, "" if card["name"] == need["name"] else f" It has {need['name']}.")
 
 
 def _rune_steps(need: dict[str, Any], card: dict[str, Any] | None, sources: ItemSources) -> Iterator[Step]:
@@ -103,7 +103,7 @@ def _rune_steps(need: dict[str, Any], card: dict[str, Any] | None, sources: Item
     if need.get("unlock"):
         yield from _unlock_steps({"name": need["name"], "unlock": need["unlock"], "note": need["note"]})
     elif card and card["name"] == need["name"] and need["status"] in ("get", "later"):
-        yield from _card_steps(card)
+        yield from card_steps(card)
     elif need["status"] == "missing":
         yield from _source_steps(need["id"], need["name"], "any", sources)
 
@@ -113,10 +113,12 @@ def _unlock_steps(entry: dict[str, Any]) -> Iterator[Step]:
         if unlock["points"] >= unlock["cost"]:
             yield Step(UNLOCK, "Unlock", entry["name"], entry["note"])
         else:
-            yield Step(POINTS, "Earn points", entry["name"], entry["note"], goal=f"points {unlock['class']}")
+            weapon = unlock["weapon"]
+            use = f"Use {weapon['name']}. {weapon['where']}" if weapon else "No weapon known."
+            yield Step(POINTS, "Earn points", entry["name"], f"{entry['note']} {use}", goal=f"points {unlock['class']}")
 
 
-def _card_steps(card: dict[str, Any], why: str = "") -> Iterator[Step]:
+def card_steps(card: dict[str, Any], why: str = "") -> Iterator[Step]:
     merchant, place = card.get("merchant"), card["place"]
     if place == "shop":
         yield Step(BUY, "Buy", card["name"], f"{merchant} sells it now.{why}", card)

@@ -165,6 +165,7 @@ def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
     ruby = {"id": "item:ruby", "name": "Ruby"}
     piece = _piece("weapon", gems=[ruby, ruby], runes=[{"id": "", "name": "Dash"}, {"id": "", "name": "Bolt"}])
     storm = {
+        "number": 7,
         "name": "Stormbringer",
         "points": 50,
         "traits": [],

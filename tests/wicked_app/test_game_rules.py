@@ -261,6 +261,15 @@ def test_trade_costs_are_read():
     assert parse_game_rules(io.BytesIO(msgpack.packb([offer]))).trade_costs == {7: [[5, 3]]}
 
 
+def test_only_a_weapon_gives_its_class():
+    records = [_record(8, HandType=1, CharacterClass=7), _record(9, HandType=2, CharacterClass=8), _record(10, HandType=0, CharacterClass=7), _record(11, HandType=4, CharacterClass=7)]
+    rules = parse_game_rules(io.BytesIO(msgpack.packb(records)))
+    items = [{"catalogue_id": str(guid), "record_type": "item", "display_name": "Item", "category_slug": "weapons", "raw_identifiers": [f"assetGuid:{guid}"]} for guid in (8, 9, 10)]
+
+    assert rules.weapon_classes == {8: 7, 9: 8}
+    assert [item.get("modifier_data") for item in add_game_rules(items, rules, {})] == [{"characterClass": 7}, {"characterClass": 8, "twoHanded": True}, None]
+
+
 def test_two_handed_items_are_marked():
     assert _catalogue_items()[1]["modifier_data"] == {"twoHanded": True}
 

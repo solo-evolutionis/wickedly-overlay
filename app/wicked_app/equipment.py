@@ -41,3 +41,13 @@ def tier(card: dict[str, Any]) -> int:
     if card["place"] == "trade":
         return NOW if card.get("affordable") else LATER
     return PLACE_TIERS.get(card["place"], LATER)
+
+
+def level_note(card: dict[str, Any]) -> str:
+    if card.get("heroLevel") is None:
+        return ""
+    return f"Your level is {card['heroLevel']}. {'You can wear it at level ' + str(card['requiredLevel']) if card['requiredLevel'] else 'That is too low for this item'}."
+
+
+def wear_tier(card: dict[str, Any]) -> int:
+    return LATER if level_note(card) else tier(card)

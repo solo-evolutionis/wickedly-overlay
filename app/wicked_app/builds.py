@@ -8,7 +8,8 @@ from typing import Any, Collection, Iterable
 
 from .database import _clean_modifier_display_name, known_value
 from .donors import EMBER, choose_donors, donor_note, find_donors, has_rarity, is_for_now, target_rarity, transfer_problem
-from .equipment import HAVE, LATER, NOW, tier
+from .class_weapons import ClassWeapons, trait_weapons
+from .equipment import HAVE, LATER, NOW, level_note, tier, wear_tier
 from .item_sources import ItemSources
 from .merchants import readable_name
 from .next_steps import next_steps
@@ -121,6 +122,7 @@ def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
         if traits:
             classes.append(
                 {
+                    "number": row["number"],
                     "name": readable_name(row["name"].removesuffix("Class")),
                     "points": saved["points"] if saved else 0,
                     "earned": saved["earned"] if saved else 0,
@@ -138,6 +140,7 @@ def build_advice(
     protected: dict[str, str] | None = None,
     sources: ItemSources | None = None,
     facts: dict[str, dict[str, str | None]] | None = None,
+    weapons: dict[int, list[dict[str, str | None]]] | None = None,
 ) -> dict[str, Any]:
     """Match one build with the player's items: what each piece still needs, and what to do with each card.
 
@@ -151,12 +154,13 @@ def build_advice(
     embers = sum(card["quantity"] for card in cards if card["name"] == EMBER and tier(card) == HAVE)
     verdicts: dict[str, dict[str, Any]] = {}
     kept_notes: dict[str, dict[str, Any]] = {}
-    supplies = _Supplies(cards, classes, sources)
+    class_weapons = ClassWeapons(weapons or {}, cards, sources)
+    supplies = _Supplies(cards, classes, sources, class_weapons)
     shown = []
 
     def advise(card: dict[str, Any], kind: str, word: str, detail: str, note: str = "", parts: Iterable[tuple[str, str]] = ()) -> None:
         if kind == "wear":
-            note = _level_note(card)
+            note = level_note(card)
             word = "Keep" if note else word
         answer = {"kind": kind, "word": word if tier(card) == HAVE else _get_word(card), "detail": detail, "note": note, "parts": []}
         verdicts.setdefault(card["id"], answer)["parts"] += [{"kind": kind, "type": part_type, "name": name} for part_type, name in parts]
@@ -196,8 +200,8 @@ def build_advice(
                 advise(card, "wear", "", f"Better {slot_name.lower()}: {count}", parts=_wanted_parts(piece, card))
                 continue
             goal = f"you have {_goal(piece, base)}: {count}"
-            advise(card, "wear", "Wear", f"Until {goal}" if _wear_tier(card) == HAVE else f"Wear it until {goal}", parts=_wanted_parts(piece, card))
-            interim.append({"status": TIER_STATUS[_wear_tier(card)], "cardId": card["id"], "note": f"Wear it until {goal}"})
+            advise(card, "wear", "Wear", f"Until {goal}" if wear_tier(card) == HAVE else f"Wear it until {goal}", parts=_wanted_parts(piece, card))
+            interim.append({"status": TIER_STATUS[wear_tier(card)], "cardId": card["id"], "note": f"Wear it until {goal}"})
         runes = [supplies.rune(rune, base) for rune in piece["runes"] if rune["name"] not in fixed["runes"]]
         for need in runes:
             if card := need.pop("card", None):
@@ -241,8 +245,10 @@ def build_advice(
         needs["gems"] = [{**gem, **_facts_of(gem["id"], facts)} for gem in needs["gems"]]
         parts = [needs["base"], *needs["effects"], *needs["gems"], *needs["runes"]]
         needs["done"], needs["total"] = sum(part["status"] == "done" for part in parts), len(parts)
+    traits = [supplies.trait(trait) for trait in build.get("traits", [])]
     return {
-        "steps": next_steps(pieces, shown, [supplies.trait(trait) for trait in build.get("traits", [])], cards, sources),
+        "steps": next_steps(pieces, shown, traits, cards, sources),
+        "traitWeapons": trait_weapons(traits),
         "wearNow": [{**piece["wear"][0], "piece": piece["name"]} for piece in shown if piece["wear"] and piece["wear"][0]["status"] != "later"],
         "pieces": shown,
         "anyItem": [SLOT_NAMES[piece["slot"]].lower() for piece in build["pieces"] if piece not in pieces],
@@ -339,11 +345,12 @@ def _fixed_parts(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str
 class _Supplies:
     """Gems and runes that the player has or can get. A loose gem, and an item with a gem, can fill one need only."""
 
-    def __init__(self, cards: list[dict[str, Any]], classes: list[dict[str, Any]], sources: ItemSources) -> None:
+    def __init__(self, cards: list[dict[str, Any]], classes: list[dict[str, Any]], sources: ItemSources, weapons: ClassWeapons) -> None:
         self.cards = sorted(cards, key=tier)
         self.used: Counter[str] = Counter()
         self.classes = classes
         self.sources = sources
+        self.weapons = weapons
 
     def gem_in_item(self, gem: dict[str, str], base: dict[str, Any] | None) -> dict[str, Any] | None:
         if base is None or base["gems"].count(gem["name"]) <= self.used[f"{base['id']}:{gem['name']}"]:
@@ -390,7 +397,7 @@ class _Supplies:
             return {
                 **rune,
                 "status": "get" if source["points"] >= unlock["cost"] else "missing",
-                **_unlock_of(source, unlock, "rune"),
+                **self._unlock_of(source, unlock, "rune"),
             }
         card = next((card for card in self.cards if rune["name"] in (card["name"], *card["runes"])), None)
         if card is None:
@@ -401,15 +408,15 @@ class _Supplies:
         for source in self.classes:
             for unlock in source["traits"]:
                 if unlock["id"] == trait["id"] and not unlock["unlocked"]:
-                    return {**trait, **_unlock_of(source, unlock, "trait")}
+                    return {**trait, **self._unlock_of(source, unlock, "trait")}
         return trait
 
-
-def _unlock_of(source: dict[str, Any], unlock: dict[str, Any], kind: str) -> dict[str, Any]:
-    return {
-        "unlock": {"class": source["name"], "cost": unlock["cost"], "points": source["points"]},
-        "note": f"{source['name']} class {kind}, {unlock['cost']} points. You have {source['points']}.",
-    }
+    def _unlock_of(self, source: dict[str, Any], unlock: dict[str, Any], kind: str) -> dict[str, Any]:
+        weapon = self.weapons.best(source["number"])
+        return {
+            "unlock": {"class": source["name"], "cost": unlock["cost"], "points": source["points"], "weapon": weapon},
+            "note": f"{source['name']} class {kind}, {unlock['cost']} points. You have {source['points']}.",
+        }
 
 
 def _status_on(base: dict[str, Any]) -> str:
@@ -430,16 +437,6 @@ def _get_word(card: dict[str, Any]) -> str:
     if card["place"] == "trade":
         return "Trade" if card.get("affordable") else "Save up"
     return {"shop": "Buy", "sold": "Buy back", "reward": "Earn"}.get(card["place"], "Wait")
-
-
-def _level_note(card: dict[str, Any]) -> str:
-    if card.get("heroLevel") is None:
-        return ""
-    return f"Your level is {card['heroLevel']}. {'You can wear it at level ' + str(card['requiredLevel']) if card['requiredLevel'] else 'That is too low for this item'}."
-
-
-def _wear_tier(card: dict[str, Any]) -> int:
-    return LATER if _level_note(card) else tier(card)
 
 
 def _matches(piece: dict[str, Any], card: dict[str, Any]) -> list[dict[str, Any]]:
@@ -512,7 +509,7 @@ def _better_items(
         for card in cards
         if card["slot"] == piece["slot"] and card["place"] != "equipped" and card["id"] not in base_ids and len(_matches(piece, card)) > most
     ]
-    return sorted(better, key=lambda card: (_wear_tier(card), -len(_matches(piece, card)), _copy_rank(piece, card)))
+    return sorted(better, key=lambda card: (wear_tier(card), -len(_matches(piece, card)), _copy_rank(piece, card)))
 
 
 def _each_better_than_the_last(piece: dict[str, Any], better: list[dict[str, Any]]) -> list[dict[str, Any]]:
