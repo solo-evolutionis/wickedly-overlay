@@ -45,6 +45,7 @@ class ShopWatch:
         self._wake = threading.Event()
         self._is_stopped = False
         self._looks = 0
+        self._merchant: str | None = None
         self._seen: tuple[str, Image.Image] | None = None
         self._pictures: dict[str, Image.Image] = {}
         self._list_window: Any = None
@@ -98,7 +99,7 @@ class ShopWatch:
         return True
 
     def hide(self) -> None:
-        self._looks, self._seen = 0, None
+        self._looks, self._seen, self._merchant = 0, None, None
         self._hide_windows()
 
     def _look_at_items(self, overlay: Any, game: tuple[int, int, int, int]) -> None:
@@ -108,7 +109,8 @@ class ShopWatch:
         if self._seen and self._seen[0] == content and _is_same_grid(self._seen[1], picture):
             return
         grid = ShopGrid(picture, self._assets)
-        merchant = grid.merchant(cards)
+        known = [card for card in cards if card["merchant"] == self._merchant]
+        merchant = self._merchant = grid.merchant(known) or grid.merchant(cards)
         self._seen = (content, picture)
         if merchant is None:
             self._hide_windows()

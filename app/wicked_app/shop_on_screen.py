@@ -12,7 +12,7 @@ from PIL import Image, ImageStat
 # The places in the shop of the game, in pixels of a picture of 2000 x 1125. They are the same for every merchant.
 SHAPE = (2000, 1125)
 TABS = (560, 145, 1120, 205)
-GRID = (586, 205, 1046, 895)
+GRID = (586, 205, 1046, 905)
 COLUMNS, ROWS = 5, 7
 FIRST_ITEM = (636, 259)  # the middle of the first item
 ITEM_STEP = (89.6, 97.8)
@@ -26,8 +26,7 @@ QUICK_NUDGES = 5  # only up and down, enough to tell shops apart
 LEAST_DETAIL = 8  # an empty place shows only the dim world behind it
 LEAST_BLUE = 18  # behind a magical item, more blue than red
 SAME_ITEM = 0.6
-KNOWN_ITEM = 0.45
-SAME_SHOP = 0.5
+SAME_SHOP = 0.6
 SHOP_LEAD = 0.1  # how much better the shop must fit than the next one
 
 Area = tuple[int, int, int, int]
@@ -74,7 +73,7 @@ class ShopGrid:
         """The merchant whose items have the same pictures as the items on the screen."""
         images: dict[str, set[str]] = {}
         for card in cards:
-            if card["image"]:
+            if card["image"] and _icon(self._assets / card["image"]):
                 images.setdefault(card["merchant"], set()).add(card["image"])
         nearest = sorted(images, key=self._scores(images, self._quick_fit).get, reverse=True)[:2]
         scores = self._scores({merchant: images[merchant] for merchant in nearest}, self._fit)
@@ -83,12 +82,10 @@ class ShopGrid:
         return best if best and scores[best] >= max([SAME_SHOP, *(score + SHOP_LEAD for score in others)]) else None
 
     def _scores(self, images: dict[str, set[str]], read_fit: Callable[[int, str], float]) -> dict[str, float]:
-        """How well each shop fits. Places that look like no item at all do not count, such as an empty place with a bright world behind it."""
-        fits = [{image: read_fit(place, image) for image in set().union(*images.values())} for place in range(len(self._places))]
-        known = [fit for fit in fits if max(fit.values(), default=0) >= KNOWN_ITEM]
-        if len(known) * 2 <= len(self._places):
-            return dict.fromkeys(images, 0.0)
-        return {merchant: sum(max(fit[image] for image in sold) for fit in known) / len(known) for merchant, sold in images.items()}
+        """How much of the stock of each merchant is on the screen. What shines through the empty places does not matter."""
+        places = range(len(self._places))
+        best = {image: max((read_fit(place, image) for place in places), default=0) for image in set().union(*images.values())}
+        return {merchant: sum(best[image] for image in sold) / len(sold) for merchant, sold in images.items()}
 
     def items(self, cards: Iterable[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
         """The items at each place. Items that look the same share their places. A place that is not sure is left out."""

@@ -3,7 +3,7 @@ import random
 import pytest
 from PIL import Image, ImageDraw
 
-from app.wicked_app.shop_on_screen import COLUMNS, GRID, ITEM_SIZE, TABS, ShopGrid, is_shop_on_screen, item_area, part_of_shop
+from app.wicked_app.shop_on_screen import COLUMNS, GRID, ITEM_SIZE, ROWS, TABS, ShopGrid, is_shop_on_screen, item_area, part_of_shop
 
 
 SOLD = {"Anna": ["axe", "bow", "cap", "dagger"], "Bert": ["egg", "flask", "gem", "cap"]}
@@ -56,6 +56,20 @@ def test_the_merchant_and_the_places_come_from_the_pictures(assets, scale):
     assert _keys(grid.items([card for card in cards if card["merchant"] == "Anna"])) == {0: ["Anna-cap"], 1: ["Anna-dagger"], 2: ["Anna-axe"], 3: ["Anna-bow"]}
 
 
+def test_a_bright_world_behind_the_empty_places_changes_nothing(assets):
+    shop, chance = _shop(assets, ["cap", "dagger", "axe", "bow"]), random.Random(1)
+    draw = ImageDraw.Draw(shop)
+    for place in range(4, COLUMNS * ROWS):
+        left, top, right, bottom = map(round, item_area(place))
+        for _ in range(12):
+            x, y = chance.randrange(left, right - 20), chance.randrange(top, bottom - 20)
+            draw.rectangle((x, y, x + 25, y + 25), fill=tuple(chance.randrange(256) for _ in range(3)))
+    grid, cards = ShopGrid(shop, assets), _cards()
+
+    assert grid.merchant(cards) == "Anna"
+    assert _keys(grid.items([card for card in cards if card["merchant"] == "Anna"])) == {0: ["Anna-cap"], 1: ["Anna-dagger"], 2: ["Anna-axe"], 3: ["Anna-bow"]}
+
+
 def test_items_of_nobody_give_no_merchant(assets):
     cards = [card for card in _cards() if card["merchant"] == "Anna"]
 
@@ -87,7 +101,7 @@ def test_an_item_that_was_just_sold_is_nowhere(assets):
 def test_a_card_without_a_picture_file_is_left_out(assets):
     cards = [*_cards(), {"key": "new", "merchant": "Anna", "image": "missing.png", "rarity": "common"}, {"key": "none", "merchant": "Anna", "image": None, "rarity": "common"}]
 
-    assert ShopGrid(_shop(assets, ["axe", "bow"]), assets).merchant(cards) == "Anna"
+    assert ShopGrid(_shop(assets, SOLD["Anna"]), assets).merchant(cards) == "Anna"
 
 
 def test_only_a_shop_has_both_tabs():
