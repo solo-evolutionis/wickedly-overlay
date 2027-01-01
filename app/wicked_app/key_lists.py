@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from .highlights import is_for_build
+from .places import LISTS, PlaceOwners, place_on_screen
 
 
 LOOK_SECONDS = 0.05
@@ -57,23 +59,6 @@ def build_list_content(
     return json.dumps([build["name"], pieces, sum(traits), len(traits)], sort_keys=True)
 
 
-class OpenList:
-    """The list that the player has open. All lists use the same place on the screen, so there is one at most."""
-
-    def __init__(self) -> None:
-        self._open: KeyList | None = None
-
-    def is_open(self, key_list: KeyList) -> bool:
-        return self._open is key_list
-
-    def toggle(self, key_list: KeyList) -> None:
-        self._open = None if self.is_open(key_list) else key_list
-
-    def close(self, key_list: KeyList) -> None:
-        if self.is_open(key_list):
-            self._open = None
-
-
 class KeyList:
     """A page of the app on top of the game, behind a key. One thread draws the list, one shows it when the player asks."""
 
@@ -84,8 +69,8 @@ class KeyList:
         query: str,
         make_key: Callable[[Any], Any],
         taken_message: str,
-        open_list: OpenList,
-        read_content: Callable[[], str],
+        owners: PlaceOwners,
+        read_content: Callable[[], Any],
         is_on: bool,
         address: str,
         work_dir: Path,
@@ -94,13 +79,13 @@ class KeyList:
         self._query = query
         self._make_key = make_key
         self._taken_message = taken_message
-        self._open_list = open_list
+        self._owners = owners
         self._read_content = read_content
         self._address = address
         self._work_dir = work_dir
         self._wake = threading.Event()
         self._is_stopped = False
-        self._drawn_content: tuple[float, str] | None = None
+        self._drawn_content: tuple[float, Any] | None = None
         self._picture: Any = None
         self._key_error = ""
         self._picture_error = ""
@@ -123,9 +108,20 @@ class KeyList:
 
     @property
     def is_asked(self) -> bool:
-        return self._open_list.is_open(self)
+        return self._owners.is_open(self)
+
+    def open(self) -> None:
+        self._owners.open(self, LISTS)
+        if self._picture is None:
+            self._wake.set()
+
+    def close(self) -> None:
+        self._owners.close(self)
 
     def _draw_loop(self) -> None:
+        from . import overlay  # needs Windows
+
+        overlay.use_real_pixels()
         while not self._is_stopped:
             self._wake.wait()
             self._wake.clear()
@@ -144,24 +140,24 @@ class KeyList:
         content = (scale, self._read_content())
         if content == self._drawn_content:
             return
-        self._picture = overlay.draw_card(f"{self._address}/overlay?{self._query}", self._work_dir, scale)
+        self._picture = overlay.draw_card(f"{self._address}/overlay?{self._query}&height={LISTS.height}", self._work_dir, scale)
         self._drawn_content = content
         self._picture_error = ""
 
     def follow_key(self, is_pressed: bool, is_in_game: bool) -> None:
-        if not is_in_game:
-            self._open_list.close(self)
-        elif is_pressed:
-            self._open_list.toggle(self)
-            if self._picture is None:
-                self._wake.set()
+        if is_pressed and is_in_game and not self.is_asked:
+            self.open()
+        elif is_pressed or not is_in_game:
+            self.close()
+        else:
+            self._owners.close_old_list(self)
 
     def _show_loop(self) -> None:
         from . import overlay
 
         overlay.use_real_pixels()
         key = self._make_key(overlay)
-        window = loaded = None
+        window = loaded = loaded_at = None
         is_shown = False
         while not self._is_stopped:
             is_in_game = self.is_on and overlay.is_game_in_front()
@@ -169,19 +165,53 @@ class KeyList:
             self._key_error = self._taken_message if key.is_taken else ""
             self.follow_key(key.was_pressed(), is_in_game)
             try:
-                if is_in_game and self._picture is not loaded:  # loaded before the player asks, so the key only has to show it
-                    window = window or overlay.OverlayWindow()
-                    picture = self._picture
-                    window.prepare(picture, *overlay.list_place(overlay.window_rect(overlay.find_game()), picture))
-                    loaded = picture
+                if is_in_game and (picture := self._picture) is not None:  # loaded before the player asks, so the key only has to show it
+                    corner = place_on_screen(self._owners.place_now(LISTS), overlay.window_rect(overlay.find_game()), picture.size)
+                    if picture is not loaded or corner != loaded_at:
+                        window = window or overlay.OverlayWindow()
+                        window.prepare(picture, *corner)
+                        loaded, loaded_at = picture, corner
                 is_asked = self.is_asked
                 if window and is_shown != is_asked:
                     window.show_again() if is_asked else window.hide()
                     is_shown = is_asked
             except OSError as error:
                 self._picture_error = f"The {self._name} could not be shown. ({error})"
-                self._open_list.close(self)
+                self.close()
             overlay.wait_for_key(LOOK_SECONDS if is_in_game else LOOK_SECONDS_OUTSIDE_GAME)
         if window:
             window.close()
         key.listen(False)
+
+
+class ListSteps:
+    """Both sticks step through the lists that are on, and then close them."""
+
+    def __init__(self, lists: Iterable[KeyList]) -> None:
+        self._lists = list(lists)
+        self._is_stopped = False
+
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="list-steps", daemon=True).start()
+
+    def stop(self) -> None:
+        self._is_stopped = True
+
+    def step(self) -> None:
+        lists = [key_list for key_list in self._lists if key_list.is_on]
+        is_asked = [key_list.is_asked for key_list in lists]
+        following = is_asked.index(True) + 1 if True in is_asked else 0
+        if following < len(lists):
+            lists[following].open()
+        elif lists:
+            lists[-1].close()
+
+    def _loop(self) -> None:
+        from . import overlay  # needs Windows
+
+        sticks = overlay.BothSticks()
+        while not self._is_stopped:
+            is_listening = any(key_list.is_on for key_list in self._lists) and overlay.is_game_in_front()
+            if is_listening and sticks.was_pressed():
+                self.step()
+            time.sleep(LOOK_SECONDS if is_listening else LOOK_SECONDS_OUTSIDE_GAME)

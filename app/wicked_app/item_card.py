@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 from PIL import Image
 
 from .pickups import OWN_PLACES
+from .places import CARD, PlaceOwners, place_on_screen
 
 
 LOOK_SECONDS = 0.05
@@ -136,6 +137,7 @@ class ItemCard:
         read_cards: Callable[[], list[dict[str, Any]]],
         read_answers: Callable[[], dict[str, Any]],
         reader: ScreenReader,
+        owners: PlaceOwners,
         is_on: bool,
         address: str,
         work_dir: Path,
@@ -145,6 +147,7 @@ class ItemCard:
         self._address = address
         self._work_dir = work_dir
         self._reader = reader
+        self._owners = owners
         self._pictures: dict[str, bytes] = {}
         self._wake = threading.Event()
         self._is_stopped = False
@@ -163,6 +166,9 @@ class ItemCard:
         self._wake.set()
 
     def _draw_loop(self) -> None:
+        from . import overlay  # needs Windows
+
+        overlay.use_real_pixels()
         while not self._is_stopped:
             self._wake.wait()
             self._wake.clear()
@@ -188,13 +194,15 @@ class ItemCard:
             if self._is_stopped or not self.is_on:
                 return
             part = missing[start : start + overlay.SHEET_CARDS]
-            query = urlencode({"look": "found", "sheet": 1, "card": [contents[content]["key"] for content in part]}, doseq=True)
+            query = urlencode({"look": "found", "sheet": 1, "height": CARD.height, "card": [contents[content]["key"] for content in part]}, doseq=True)
             pictures = overlay.draw_sheet(f"{self._address}/overlay?{query}", work_dir, scale, len(part))
             self._pictures.update(zip(part, map(_as_png, pictures)))
         last = last_pickup(cards)
         self._draw(overlay, last, "last", scale, answers, work_dir)
         wanted = {*contents, self._content(last, "last", scale, answers)}
-        self._pictures = {content: picture for content, picture in self._pictures.items() if content in wanted}
+        for content in list(self._pictures):  # F9 can add a picture on its own thread at this moment
+            if content not in wanted:
+                self._pictures.pop(content, None)
 
     def _show_loop(self) -> None:
         from . import overlay  # needs Windows
@@ -214,18 +222,23 @@ class ItemCard:
                     is_warm = True
                     self._wake.set()
                     self._reader.read(Image.new("RGB", (64, 64)))
-                if window and (is_pressed or not is_in_game):
+                if not is_in_game:
+                    self._owners.close(self)
+                elif is_pressed:
+                    self._owners.toggle(self, CARD)
+                is_asked = self._owners.is_open(self)
+                if window and not is_asked:
                     window.close()
                     window = shown = None
-                elif is_in_game and (is_pressed or (window and time.monotonic() >= next_look)):
+                elif is_asked and (window is None or time.monotonic() >= next_look):
                     area = overlay.window_rect(overlay.find_game())
                     picture = self.picture_of_item(overlay, area, is_first=window is None)
                     if window is None:
                         key.was_pressed()  # an impatient second press must not close the card at once
-                    if picture is not None and picture is not shown and overlay.is_game_in_front():
+                    if picture is not None and picture is not shown and self._owners.is_open(self) and overlay.is_game_in_front():
                         window = window or overlay.OverlayWindow()
                         image = Image.open(io.BytesIO(picture))
-                        window.show(image, *overlay.card_place(area, image))
+                        window.show(image, *place_on_screen(CARD, area, image.size))
                         shown = picture
                     next_look = time.monotonic() + FOLLOW_SECONDS
                     self.error = ""
@@ -233,6 +246,8 @@ class ItemCard:
                 traceback.print_exc()
                 self.error = f"The item card could not be shown. ({error})"
                 next_look = time.monotonic() + READ_TIMEOUT_SECONDS
+                if window is None:
+                    self._owners.close(self)
             overlay.wait_for_key(LOOK_SECONDS if is_in_game else LOOK_SECONDS_OUTSIDE_GAME)
         if window:
             window.close()
@@ -262,7 +277,7 @@ class ItemCard:
         content = self._content(card, look, scale, answers)
         picture = self._pictures.get(content)
         if picture is None:
-            query = urlencode({"card": card["key"] if card else "", "look": look})
+            query = urlencode({"card": card["key"] if card else "", "look": look, "height": CARD.height})
             picture = self._pictures[content] = _as_png(overlay.draw_card(f"{self._address}/overlay?{query}", work_dir, scale))
         return picture
 

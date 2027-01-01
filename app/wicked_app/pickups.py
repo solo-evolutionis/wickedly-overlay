@@ -7,14 +7,13 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import urlencode
 
+from .places import PICKUPS
+
 
 OWN_PLACES = {"equipped", "bag", "stash", "quest"}
-MOST_CARDS = 3
-MOST_ROWS = 6
+MOST_LINES = 4
 WAIT_FOR_GAME_SECONDS = 60
-SHOW_SECONDS = 8
-SHOW_SECONDS_PER_EXTRA_CARD = 3
-SHOW_SECONDS_PER_ROW = 1
+SHOW_SECONDS = 5
 
 
 class Pickups:
@@ -37,7 +36,7 @@ class Pickups:
 
 
 class PickupOverlay:
-    """Shows useful pickups on top of the game. Drawing takes seconds, so it has its own thread."""
+    """Shows a line for each new item on top of the game, when one of them is useful. Drawing takes seconds, so it has its own thread."""
 
     def __init__(self, *, find_pickups: Callable[[], tuple[list[str], list[str]]], address: str, work_dir: Path) -> None:
         self._find_pickups = find_pickups
@@ -89,10 +88,8 @@ class PickupOverlay:
             if self._is_stopped or time.monotonic() > end:
                 return
             time.sleep(0.5)
-        cards = useful[:MOST_CARDS]
-        rest = [*useful[MOST_CARDS:], *others]
-        rows = rest[:MOST_ROWS]
-        query = urlencode([("card", key) for key in cards] + [("row", key) for key in rows] + [("more", len(rest) - len(rows))])
-        seconds = SHOW_SECONDS + SHOW_SECONDS_PER_EXTRA_CARD * max(0, len(cards) - 1) + SHOW_SECONDS_PER_ROW * len(rows)
-        overlay.show_over_game(f"{self._address}/overlay?{query}", self._work_dir, seconds)
+        new = [*useful, *others]
+        lines = new[:MOST_LINES]
+        query = urlencode([("pickup", key) for key in lines] + [("more", len(new) - len(lines)), ("height", PICKUPS.height)])
+        overlay.show_over_game(f"{self._address}/overlay?{query}", self._work_dir, SHOW_SECONDS)
         self.error = ""

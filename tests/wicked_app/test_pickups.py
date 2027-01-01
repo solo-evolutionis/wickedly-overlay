@@ -66,18 +66,17 @@ def test_a_stack_that_grows_gets_no_second_card():
 
 
 @pytest.mark.parametrize(
-    ("useful", "others", "address", "seconds"),
+    ("useful", "others", "address"),
     [
-        (["hat"], [], "/overlay?card=hat&more=0", 8),
-        (["hat"], ["plain", "wood"], "/overlay?card=hat&row=plain&row=wood&more=0", 10),
-        (["a", "b", "c", "d"], ["e"], "/overlay?card=a&card=b&card=c&row=d&row=e&more=0", 16),
-        (["a"], list("bcdefghi"), "/overlay?card=a&row=b&row=c&row=d&row=e&row=f&row=g&more=2", 14),
-        ([], [], "/overlay?more=0", 8),
+        (["hat"], [], "/overlay?pickup=hat&more=0&height=200"),
+        (["hat"], ["plain", "wood"], "/overlay?pickup=hat&pickup=plain&pickup=wood&more=0&height=200"),
+        (["a", "b"], list("cdefg"), "/overlay?pickup=a&pickup=b&pickup=c&pickup=d&more=3&height=200"),
+        ([], [], "/overlay?more=0&height=200"),
     ],
-    ids=["one item", "one useful item of three", "more than three useful items", "more items than rows", "example"],
+    ids=["one item", "one useful item of three", "more items than lines", "example"],
 )
-def test_the_pop_up_has_every_new_item(tmp_path, monkeypatch, useful, others, address, seconds):
-    assert _shown_address(monkeypatch, tmp_path, useful, others) == (address, seconds)
+def test_every_new_item_gets_a_line_for_five_seconds(tmp_path, monkeypatch, useful, others, address):
+    assert _shown_address(monkeypatch, tmp_path, useful, others) == (address, 5)
 
 
 def test_new_items_without_a_reason_show_nothing(tmp_path, monkeypatch):

@@ -318,9 +318,9 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 
 .overlay, .overlay body { height: auto; background: transparent; overflow: hidden; }
 .pickup { width: 23rem; margin-inline: 1rem; padding: 1.1rem 1.25rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
-.card-sheet { display: grid; grid-template-columns: repeat(4, 400px); grid-auto-rows: 800px; }
+.card-sheet { display: grid; grid-template-columns: repeat(4, 400px); grid-auto-rows: var(--highest); }
 .card-sheet > div { overflow: hidden; }
-.pickup + .pickup, .pickup-rest, .pickup-more { margin-top: 0.5rem; }
+.pickup-more { margin-top: 0.5rem; }
 .game-art .pickup { background: url("/assets/ui/panel-common.png") top / 100% 100%; }
 .game-art .pickup.rarity-magical { background-image: url("/assets/ui/panel-magical.png"); }
 .game-art .pickup.rarity-plagued { background-image: url("/assets/ui/panel-plagued.png"); }
@@ -341,15 +341,15 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 .game-art .pickup:is(.is-perfect, .is-level-best) > .pickup-word:is(.is-perfect, .is-level-best) { margin: 0.9rem -1.25rem 0; padding: 0.45rem 2.9rem 0.5rem 1.25rem; background: url("/assets/ui/perfect-ribbon.png") center / 100% 100%; }
 .pickup-word small { display: block; font: 1rem/1.35 var(--body); color: var(--text); }
 .pickup .effects { margin-top: 0.8rem; }
-.pickup:not(:only-of-type) { padding: 0.9rem 1.25rem; }
-.pickup.is-perfect:not(:only-of-type) { padding-top: 1.4rem; }
-.pickup:not(:only-of-type) .effects { gap: 0.5rem; }
-.pickup:not(:only-of-type) :is(.effect, .pickup-reasons) small { display: none; }
-.pickup-more, .pickup-rest { width: 23rem; margin-inline: 1rem; padding: 0.5rem 1.25rem; background: #0b0d10; color: var(--text); }
-.pickup-rest h2 { font-size: 1.1rem; color: var(--text-soft); }
-.pickup-rest ul { list-style: none; }
-.shop-list { width: 30rem; padding: 1rem 1.25rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
-.shop-list.is-one-shop { width: 27rem; }
+.pickup-more { width: 23rem; margin-inline: 1rem; padding: 0.5rem 1.25rem; background: #0b0d10; color: var(--text); }
+/* The lists and lines stop at the right of the item details in a shop. */
+.shop-list, .pickup-lines { width: 27rem; }
+.pickup-lines { padding: 0.35rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
+.pickup-lines ul { list-style: none; }
+.pickup-lines .offer { padding: 0.15rem 0; }
+.pickup-lines .item-name { flex: 1; min-width: 0; }
+.slot-line { width: 2rem; height: 2.1rem; }
+.shop-list { padding: 1rem 1.25rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
 .game-art .shop-list { background: url("/assets/ui/panel-common.png") top / 100% 100%; }
 .shop-list section + section { margin-top: 0.6rem; }
 .shop-list h2 { font-size: 1.2rem; color: var(--gold); }
@@ -363,6 +363,10 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 .offer .verdict { max-width: 10rem; margin: 0; text-align: right; font-size: 1.05rem; }
 .offer-more { color: var(--text-soft); font-size: 0.95rem; }
 .offer-quiet { margin-top: 0.9rem; }
+.list-keys { display: flex; gap: 1.1rem; margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid var(--line); color: var(--text-soft); font-size: 0.95rem; }
+.list-keys kbd { margin-right: 0.4rem; }
+.list-keys .is-open { color: var(--gold); }
+.list-keys .is-open kbd { border-color: var(--gold); color: var(--gold); }
 .build-list h1 { font-size: 1.4rem; }
 .build-list section { margin-top: 0.6rem; }
 .build-list li { font-size: 0.95rem; line-height: 1.3; }

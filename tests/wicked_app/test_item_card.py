@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.wicked_app.item_card import ItemCard, ScreenReader, find_item, last_pickup
+from app.wicked_app.places import LISTS, PlaceOwners
 
 
 def _card(key: str, name: str, *effects: str, **changes) -> dict[str, object]:
@@ -65,7 +66,7 @@ def test_the_open_card_follows_the_item_and_draws_each_item_once(tmp_path, monke
     from PIL import Image
 
     cards = [HAT, _card("new", "Breeches", "x", newAt=2.0)]
-    item_card = ItemCard(read_cards=lambda: cards, read_answers=dict, reader=ScreenReader(), is_on=True, address="", work_dir=tmp_path)
+    item_card = ItemCard(read_cards=lambda: cards, read_answers=dict, reader=ScreenReader(), owners=PlaceOwners(), is_on=True, address="", work_dir=tmp_path)
     screen, drawn = [], []
     monkeypatch.setattr(item_card._reader, "read", lambda picture: [(text, 0, 0) for text in screen])
     overlay = SimpleNamespace(
@@ -84,7 +85,7 @@ def test_the_open_card_follows_the_item_and_draws_each_item_once(tmp_path, monke
     assert look("Inventory") is None
     assert look("Breeches") != hat
     assert look("Apprentice's Hat") is hat
-    assert drawn == ["/overlay?card=new&look=last", "/overlay?card=hat&look=found", "/overlay?card=new&look=found"]
+    assert drawn == [f"/overlay?card={card}&look={look}&height=590" for card, look in (("new", "last"), ("hat", "found"), ("new", "found"))]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
@@ -104,16 +105,49 @@ def test_cards_are_drawn_in_advance_and_only_once(tmp_path, monkeypatch):
     monkeypatch.setattr(overlay, "draw_sheet", draw_sheet)
     monkeypatch.setattr(overlay, "draw_card", lambda *arguments: Image.new("RGBA", (1, 1)))
     cards = [_card("shop", "Leather Cap", place="shop"), HAT, _card("clay", "Clay", slot=None)]
-    item_card = ItemCard(read_cards=lambda: cards, read_answers=dict, reader=ScreenReader(), is_on=True, address="", work_dir=tmp_path)
+    item_card = ItemCard(read_cards=lambda: cards, read_answers=dict, reader=ScreenReader(), owners=PlaceOwners(), is_on=True, address="", work_dir=tmp_path)
 
     item_card.draw_in_advance()
     item_card.draw_in_advance()
-    assert sheets == ["/overlay?look=found&sheet=1&card=hat&card=shop"]
+    assert sheets == ["/overlay?look=found&sheet=1&height=590&card=hat&card=shop"]
 
     cards[:] = [_card("new", "Breeches"), HAT]
     item_card.draw_in_advance()
-    assert sheets[1:] == ["/overlay?look=found&sheet=1&card=new"]
+    assert sheets[1:] == ["/overlay?look=found&sheet=1&height=590&card=new"]
     assert len(item_card._pictures) == 3  # both cards and the last pickup
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
+def test_f9_opens_the_card_at_the_right_and_a_list_in_a_shop_closes_it(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from app.wicked_app import overlay
+
+    moments, shown = [], []
+    owners = PlaceOwners()
+    owners.set_shop(True)
+    item_card = ItemCard(read_cards=lambda: [HAT], read_answers=dict, reader=SimpleNamespace(read=lambda picture: [], close=lambda: None), owners=owners, is_on=True, address="", work_dir=tmp_path)
+    presses = iter([True, False, False, False, False])  # the second answer is for an impatient press
+
+    def wait(_seconds):
+        moments.append(owners.is_open(item_card))
+        if len(moments) == 2:
+            owners.open("build list", LISTS)
+        if len(moments) == 3:
+            item_card.stop()
+
+    monkeypatch.setattr(overlay, "HotKey", lambda key: SimpleNamespace(listen=lambda is_wanted: True, was_pressed=lambda: next(presses)))
+    monkeypatch.setattr(overlay, "OverlayWindow", lambda: SimpleNamespace(show=lambda image, left, top: shown.append((left, top)), close=lambda: shown.append("closed")))
+    monkeypatch.setattr(overlay, "is_game_in_front", lambda: True)
+    monkeypatch.setattr(overlay, "find_game", lambda: 1)
+    monkeypatch.setattr(overlay, "window_rect", lambda window: (0, 0, 1920, 1080))
+    monkeypatch.setattr(overlay, "take_picture", lambda area: Image.new("RGB", (16, 9)))
+    monkeypatch.setattr(overlay, "draw_card", lambda *arguments: Image.new("RGBA", (368, 400)))
+    monkeypatch.setattr(overlay, "wait_for_key", wait)
+    item_card._show_loop()
+
+    assert moments == [True, True, False]
+    assert shown == [(1528, 230), "closed"]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the text recognition needs Windows")

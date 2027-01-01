@@ -34,6 +34,7 @@ from .lookup import enchantment_labels, lookup
 from .file_safety import safe_relative_name
 from .planner_link import read_planner_link
 from .pickups import PickupOverlay, Pickups
+from .places import PlaceOwners
 from .player_items import merchant_pictures, player_items
 from .save_import import (
     SAVE_IMPORT_MAX_BYTES,
@@ -54,7 +55,7 @@ from .equipment import SLOT_FLAGS
 from .game_rules import add_game_rules, read_game_rules
 from .highlights import OPTION_PREFIX, REASONS, item_answers
 from .item_card import ItemCard, ScreenReader
-from .key_lists import KeyList, OpenList, build_list_content, shop_list_content
+from .key_lists import KeyList, ListSteps, build_list_content, shop_list_content
 from .unity_catalogue import extract_unity_qdb_catalogue
 
 
@@ -165,8 +166,11 @@ def create_app(
             app_update.check_in_background()
         for part in overlay_parts:
             part.start()
+        if overlay_parts:
+            list_steps.start()
         yield
         updates.stop()
+        list_steps.stop()
         for part in overlay_parts:
             part.stop()
 
@@ -434,14 +438,18 @@ def create_app(
 
     is_overlay_possible = overlay_address is not None and sys.platform == "win32"
     pickup_overlay = PickupOverlay(find_pickups=find_pickups, address=overlay_address or "", work_dir=paths.scratch / "overlay")
-    open_list = OpenList()
+    owners = PlaceOwners()
+
+    def keys_on() -> list[bool]:
+        return [part.is_on for part in (shop_list, build_list, item_card)]
+
     shop_list = KeyList(
         name="shop list",
         query="list=1",
-        make_key=lambda overlay: overlay.ListKeys(),
+        make_key=lambda overlay: overlay.HotKey(overlay.VK_F7),
         taken_message="Another program uses F7. The controller buttons still work.",
-        open_list=open_list,
-        read_content=read_shop_list,
+        owners=owners,
+        read_content=lambda: (keys_on(), read_shop_list()),
         is_on=is_overlay_option_on("shop-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
@@ -451,8 +459,8 @@ def create_app(
         query="build=1",
         make_key=lambda overlay: overlay.HotKey(overlay.VK_F8),
         taken_message="Another program uses F8.",
-        open_list=open_list,
-        read_content=read_build_list,
+        owners=owners,
+        read_content=lambda: (keys_on(), read_build_list()),
         is_on=is_overlay_option_on("build-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "build-list",
@@ -462,19 +470,24 @@ def create_app(
         read_cards=read_cards,
         read_answers=lambda: cards_and_answers()[1],
         reader=screen_reader,
+        owners=owners,
         is_on=is_overlay_option_on("item-card"),
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
     shop_watch = ShopWatch(
         read_shops=read_shops,
+        read_keys=keys_on,
         reader=screen_reader,
+        owners=owners,
         assets=paths.data_root,
         is_on=is_overlay_option_on("shop-highlights"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-watch",
     )
     switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": shop_watch}
+    owners.tell_change = shop_watch.owners_changed
+    list_steps = ListSteps((shop_list, build_list))
     overlay_parts = (pickup_overlay, *switched_parts.values()) if is_overlay_possible else ()
 
     def draw_again() -> None:

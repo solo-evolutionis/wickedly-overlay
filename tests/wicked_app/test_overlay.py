@@ -61,22 +61,19 @@ def test_the_overlay_window_takes_no_clicks_and_no_focus():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
-def test_both_sticks_count_once_and_only_while_the_app_listens(monkeypatch):
+def test_both_sticks_count_once(monkeypatch):
     from app.wicked_app import overlay
 
     buttons = 0
-    monkeypatch.setattr(overlay.ListKeys, "_buttons", lambda self: buttons)
-    monkeypatch.setattr(overlay.ListKeys, "listen", lambda self, is_wanted: setattr(self, "_is_listening", is_wanted))
-    keys = overlay.ListKeys()
+    monkeypatch.setattr(overlay.BothSticks, "_buttons", lambda self: buttons)
+    sticks = overlay.BothSticks()
 
     def press(new_buttons: int) -> bool:
         nonlocal buttons
         buttons = new_buttons
-        return keys.was_pressed()
+        return sticks.was_pressed()
 
     left_stick, right_stick = 0x0040, 0x0080
-    assert not press(left_stick | right_stick)
-    keys.listen(True)
     assert [press(left_stick), press(right_stick), press(0)] == [False, False, False]
     assert [press(left_stick | right_stick), press(left_stick | right_stick)] == [True, False]
     assert [press(0), press(left_stick | right_stick)] == [False, True]
@@ -101,6 +98,44 @@ def test_the_picture_of_the_screen_leaves_out_the_windows_of_the_app():
     finally:
         window.close()
     assert not overlay.OverlayWindow.open_windows
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
+def test_no_window_of_the_app_can_be_seen_while_another_thread_takes_a_picture(monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from app.wicked_app import overlay
+
+    visible, hidden_from_pictures, seen = {1}, set(), []
+
+    def copy_screen(area):
+        time.sleep(0.02)
+        seen.append(visible - hidden_from_pictures)
+
+    monkeypatch.setattr(overlay, "user32", SimpleNamespace(
+        IsWindowVisible=lambda handle: handle in visible,
+        SetWindowDisplayAffinity=lambda handle, wanted: hidden_from_pictures.discard(handle) if wanted == overlay.IN_PICTURES else hidden_from_pictures.add(handle),
+        ShowWindow=lambda handle, how: visible.add(handle),
+    ))
+    monkeypatch.setattr(overlay, "copy_screen", copy_screen)
+    monkeypatch.setattr(overlay.OverlayWindow, "open_windows", {1, 2})
+    new_window = overlay.OverlayWindow.__new__(overlay.OverlayWindow)
+    new_window.handle = 2
+    threads = [threading.Thread(target=overlay.take_picture, args=((0, 0, 1, 1),)) for _ in range(2)]
+    threads[0].start()
+    time.sleep(0.02)
+    threads[1].start()
+    opening = threading.Thread(target=new_window.show_again)
+    time.sleep(0.01)
+    opening.start()
+    for thread in (threads[0], threads[1]):
+        thread.join()
+    opening.join()
+
+    assert seen == [set(), set()]
+    assert (visible, hidden_from_pictures) == ({1, 2}, set())
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")

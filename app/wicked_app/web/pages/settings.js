@@ -6,7 +6,7 @@ const OVERLAY_PARTS = [
   { part: "shopList", option: "shop-list", key: "F7", orKey: "or both sticks", name: "Shop list", shows: "What to buy and trade, per merchant." },
   { part: "buildList", option: "build-list", key: "F8", name: "Build list", shows: "What your active build still needs, and what you can get now." },
   { part: "itemCard", option: "item-card", key: "F9", name: "Item card", shows: "The item whose details are open in the game. It follows you to the next item." },
-  { part: "pickupCards", option: "pickup-cards", name: "Pickup cards", shows: "A useful item that you just picked up." },
+  { part: "pickupCards", option: "pickup-cards", name: "Pickup cards", shows: "One line for each new item, for five seconds, when one of them is useful." },
   { part: "shopHighlights", option: "shop-highlights", name: "Highlights in the shop", shows: "What is worth a look where you trade, with a gold frame. Needs a 16:9 screen." },
 ];
 
@@ -157,11 +157,11 @@ export function renderSettings(main) {
             el("thead", {}, el("tr", {}, ["Key", "What it shows", "On"].map((title) => el("th", { scope: "col" }, title)))),
             el("tbody", {}, OVERLAY_PARTS.map(partRow)),
           ),
-          el("p", { class: "group-note" }, "Press the key again to close. F7 and F8 share one place, so one closes the other. The app follows your save, so a change can come half a minute late."),
-          el("p", { class: "group-note" }, "F9 and the highlights in the shop read pictures of the game window. The app does not save them."),
+          el("p", { class: "group-note" }, "Press the key again to close. F7 and F8 share one place, so one closes the other. They close by themselves after 30 seconds, but not in a shop. Both sticks of a controller open the shops, then the build, and then close. The app follows your save, so a change can come half a minute late."),
+          el("p", { class: "group-note" }, "F9, an open list and the highlights in the shop read pictures of the game window. The app does not save them."),
           button("Show an example", "Starting", async () => {
             await post("/api/overlay/example");
-            return "Go to the game within a minute. The example appears at the right side.";
+            return "Go to the game within a minute. The example appears at the bottom right.";
           }),
           el("h3", {}, "What is worth a look"),
           el("div", { class: "switches" }, status.overlay.highlights.map(({ option, label, on }) => optionSwitch(option, label, on, label))),

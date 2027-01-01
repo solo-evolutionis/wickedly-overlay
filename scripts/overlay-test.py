@@ -22,8 +22,9 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from app.wicked_app import overlay
 from app.wicked_app.card_drawer import CardDrawer
-from app.wicked_app.overlay import OverlayWindow, card_place, card_scale, draw_card, find_game, handle_messages, user32, window_rect
+from app.wicked_app.overlay import OverlayWindow, draw_card, find_game, handle_messages, user32, window_rect
 from app.wicked_app.overlay_check import compare, is_fast_enough, read_frames
+from app.wicked_app.places import CARD, card_scale, place_on_screen
 
 BLOCK_SECONDS = 10
 BLOCKS = (False, True, True, False, False, True, True, False)
@@ -112,7 +113,7 @@ def are_shop_highlights_on(address: str) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--address", default="http://127.0.0.1:8765/overlay")
+    parser.add_argument("--address", default=f"http://127.0.0.1:8765/overlay?look=found&height={CARD.height}")
     parser.add_argument("--seconds", type=float, default=8, help="how long the card stays without --measure")
     parser.add_argument("--measure", action="store_true", help="measure the frame rate with and without the card")
     parser.add_argument("--draw", action="store_true", help="also draw the card again and again while it is shown, with --measure")
@@ -147,7 +148,7 @@ def run(arguments: argparse.Namespace, game: int) -> None:
     window = OverlayWindow()
     area = window_rect(game)
     card = draw_card(arguments.address, WORK_DIR, card_scale(area))
-    place = card_place(area, card)
+    place = place_on_screen(CARD, area, card.size)
     is_drawing = threading.Event()
     if arguments.draw:
         threading.Thread(target=draw_again_and_again, args=(arguments.address, card_scale(area), is_drawing), daemon=True).start()

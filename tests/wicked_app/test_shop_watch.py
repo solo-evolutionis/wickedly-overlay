@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 
 from app.wicked_app import shop_watch
+from app.wicked_app.places import CARD, LISTS, PlaceOwners
 from app.wicked_app.shop_on_screen import GRID, item_area
 from app.wicked_app.shop_watch import LOOKS_PER_GRID, ShopWatch, draw_frames
 
@@ -17,9 +18,19 @@ ANSWERS = {"hat": {"reasons": [{"name": "high"}]}, "cap": {"reasons": []}}
 class FakeWindow:
     def __init__(self, shown):
         self._shown = shown
+        self._loaded = None
+
+    def prepare(self, picture, left, top):
+        self._loaded = (picture.size, left, top)
+        if self in self._shown:
+            self.show_again()
+
+    def show_again(self):
+        self._shown[self] = self._loaded
 
     def show(self, picture, left, top):
-        self._shown[self] = (picture.size, left, top)
+        self.prepare(picture, left, top)
+        self.show_again()
 
     def hide(self):
         self._shown.pop(self, None)
@@ -31,7 +42,7 @@ class FakeWindow:
 @pytest.fixture
 def game(monkeypatch, tmp_path):
     """A game of 2000 x 1125 with a shop of Anna. The test changes what is on the screen."""
-    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], answers=ANSWERS, items={})
+    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], answers=ANSWERS, items={}, keys=[True, True, True], owners=PlaceOwners())
 
     def grid(picture, assets):
         state.grids += 1
@@ -54,7 +65,9 @@ def game(monkeypatch, tmp_path):
     )
     state.watch = ShopWatch(
         read_shops=lambda: (state.cards, state.answers),
+        read_keys=lambda: state.keys,
         reader=SimpleNamespace(read=lambda picture: state.tabs),
+        owners=state.owners,
         assets=tmp_path,
         is_on=True,
         address="",
@@ -71,8 +84,44 @@ def _look_again_at_items(game) -> None:
 
 def test_an_open_shop_shows_its_own_list(game):
     assert game.look() is True
-    assert game.drawn == ["/overlay?list=1&shop=Anna"]
-    assert list(game.shown.values()) == [((300, 200), 1516, 205)]
+    assert game.drawn == ["/overlay?list=1&shop=Anna&height=590"]
+    assert list(game.shown.values()) == [((300, 200), 1675, 240)]
+    assert game.owners.place_now(LISTS) == CARD
+
+
+def test_what_a_key_opened_takes_the_place_of_the_list_until_it_closes(game):
+    game.items = {0: [HAT]}
+    game.look()
+    assert len(game.shown) == 2  # the list and the frames
+
+    for home in (CARD, LISTS):
+        game.owners.open("asked", home)
+        _look_again_at_items(game)
+        assert len(game.shown) == 1  # only the frames
+        game.owners.close("asked")
+        game.look()
+        assert len(game.shown) == 2
+    assert len(game.drawn) == 1
+
+
+def test_a_list_that_opens_first_keeps_the_place(game):
+    game.owners.open("shops", LISTS)
+    game.look()
+    assert game.shown == {}
+
+
+def test_with_the_highlights_off_an_open_list_still_learns_that_it_is_in_a_shop(game):
+    game.watch.is_on = False
+    assert game.look() is True
+    assert game.owners.place_now(LISTS) == CARD
+    assert (game.grids, game.shown) == (0, {})
+
+
+def test_another_switch_draws_the_line_with_keys_again(game):
+    game.look()
+    game.keys = [True, False, True]
+    _look_again_at_items(game)
+    assert len(game.drawn) == 2
 
 
 def test_nothing_is_shown_outside_a_shop_or_on_another_shape(game):
@@ -127,7 +176,7 @@ def test_the_list_has_only_items_that_are_on_the_screen(game):
     game.items, game.colour = {0: [CAP]}, "#808080"  # you buy the hat, and the save still has it in the shop
     _look_again_at_items(game)
 
-    assert game.drawn == ["/overlay?list=1&shop=Anna&item=hat", "/overlay?list=1&shop=Anna"]
+    assert game.drawn == ["/overlay?list=1&shop=Anna&item=hat&height=590", "/overlay?list=1&shop=Anna&height=590"]
     assert len(game.shown) == 1
 
 

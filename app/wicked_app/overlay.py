@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 import subprocess
+import threading
 import time
 import traceback
 from ctypes import wintypes
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Callable
 
 from PIL import Image, ImageChops
+
+from .places import CARD, DESIGN_HEIGHT, PICKUPS, card_scale, place_on_screen
 
 
 GAME_TITLE = "NoRestForTheWicked"
@@ -19,8 +22,7 @@ EDGE_PATHS = tuple(
     for root in ("ProgramFiles(x86)", "ProgramFiles")
 )
 WINDOW_BORDER = 120  # a hidden Edge window shows a bit less than its height
-CELL_WIDTH, CELL_HEIGHT, SHEET_COLUMNS, SHEET_CARDS = 400, 800, 4, 12
-DESIGN_HEIGHT = 1080  # the card has its normal size on a screen of this height
+CELL_WIDTH, CELL_HEIGHT, SHEET_COLUMNS, SHEET_CARDS = 400, CARD.height, 4, 12
 
 WS_POPUP = 0x80000000
 WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE = 0x8, 0x20, 0x80, 0x80000, 0x08000000
@@ -42,6 +44,8 @@ PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+_one_picture = threading.Lock()  # the item card and the shop each take pictures on their own thread
 
 draw_in_window: Callable[[str, float, int, int], Image.Image] | None = None  # the app window sets this, see card_drawer.py
 
@@ -152,16 +156,17 @@ def is_game_in_front() -> bool:
 
 def take_picture(area: tuple[int, int, int, int]) -> Image.Image:
     """A picture of the screen without the windows of this app. Pictures that the player takes still show them."""
-    own_windows = [handle for handle in list(OverlayWindow.open_windows) if user32.IsWindowVisible(handle)]
-    for handle in own_windows:
-        user32.SetWindowDisplayAffinity(handle, NOT_IN_PICTURES)
-    try:
-        if own_windows:
-            time.sleep(SECONDS_TO_LEAVE_THE_PICTURE)
-        return copy_screen(area)
-    finally:
+    with _one_picture:
+        own_windows = [handle for handle in list(OverlayWindow.open_windows) if user32.IsWindowVisible(handle)]
         for handle in own_windows:
-            user32.SetWindowDisplayAffinity(handle, IN_PICTURES)
+            user32.SetWindowDisplayAffinity(handle, NOT_IN_PICTURES)
+        try:
+            if own_windows:
+                time.sleep(SECONDS_TO_LEAVE_THE_PICTURE)
+            return copy_screen(area)
+        finally:
+            for handle in own_windows:
+                user32.SetWindowDisplayAffinity(handle, IN_PICTURES)
 
 
 def copy_screen(area: tuple[int, int, int, int]) -> Image.Image:
@@ -233,22 +238,20 @@ class HotKey:
         return handle_messages()
 
 
-class ListKeys(HotKey):
-    """F7, or both sticks of the controller pressed at once. The controller is only read: the game gets the same buttons."""
+class BothSticks:
+    """Both sticks of the controller pressed at once. The controller is only read: the game gets the same buttons."""
 
     def __init__(self) -> None:
-        super().__init__(VK_F7)
         self._read_controller = ctypes.WinDLL("xinput1_4").XInputGetState
         self._controller: int | None = None
         self._next_search = 0.0
         self._were_sticks_down = False
 
     def was_pressed(self) -> bool:
-        is_key_pressed = super().was_pressed()
-        are_sticks_down = self._is_listening and self._buttons() & BOTH_STICKS == BOTH_STICKS
+        are_sticks_down = self._buttons() & BOTH_STICKS == BOTH_STICKS
         is_new_press = are_sticks_down and not self._were_sticks_down
         self._were_sticks_down = are_sticks_down
-        return is_key_pressed or is_new_press
+        return is_new_press
 
     def _buttons(self) -> int:
         state = ControllerState()
@@ -262,7 +265,7 @@ class ListKeys(HotKey):
 
 
 def show_over_game(address: str, work_dir: Path, seconds: float) -> None:
-    """Draw a page of the app and show it at the right side of the game. It goes away when you leave the game."""
+    """Draw a page of the app and show it at the bottom right of the game. It goes away when you leave the game."""
     window = OverlayWindow()
     try:
         if (game := find_game()) is None:
@@ -271,26 +274,12 @@ def show_over_game(address: str, work_dir: Path, seconds: float) -> None:
         card = draw_card(address, work_dir, card_scale(area))
         end = time.monotonic() + seconds
         if is_game_in_front():
-            window.show(card, *card_place(area, card))
+            window.show(card, *place_on_screen(PICKUPS, area, card.size))
         while is_game_in_front() and time.monotonic() < end:
             handle_messages()
             time.sleep(0.05)
     finally:
         window.close()
-
-
-def card_scale(area: tuple[int, int, int, int]) -> float:
-    return (area[3] - area[1]) / DESIGN_HEIGHT
-
-
-def card_place(area: tuple[int, int, int, int], card: Image.Image) -> tuple[int, int]:
-    _, top, right, bottom = area
-    return right - card.width - round(24 * card_scale(area)), top + (bottom - top - card.height) // 2
-
-
-def list_place(area: tuple[int, int, int, int], picture: Image.Image) -> tuple[int, int]:
-    left, top, _, bottom = area
-    return left + round(24 * card_scale(area)), top + (bottom - top - picture.height) // 2
 
 
 def draw_card(address: str, work_dir: Path, scale: float) -> Image.Image:
@@ -392,7 +381,8 @@ class OverlayWindow:
         self.show_again()
 
     def show_again(self) -> None:
-        user32.ShowWindow(self.handle, SW_SHOWNOACTIVATE)
+        with _one_picture:  # a window that opens now would be in the picture
+            user32.ShowWindow(self.handle, SW_SHOWNOACTIVATE)
 
     def prepare(self, image: Image.Image, left: int, top: int) -> None:
         """Load the picture. A hidden window stays hidden."""

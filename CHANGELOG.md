@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- Everything over the game has a fixed place: lists at the left, the item card at the right, pickups at the bottom right. Nothing is higher than its place. What does not fit is counted.
+- In a shop, **F7** and **F8** open at the right, so they do not cover your bag. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
+- A pickup is one line per item with its name and answer, for 5 seconds. Before, it was a full card.
+- **F7** and **F8** close by themselves after 30 seconds, but not in a shop.
+- Both sticks of a controller step through the shops, your build and closed. A list that is off is left out.
+- Each list shows the keys **F7**, **F8** and **F9** at the bottom, without the ones that are off.
+- The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
 - Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
 - An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
 - Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.

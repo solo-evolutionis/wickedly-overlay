@@ -1,4 +1,4 @@
-import { HAVE, adviceFor, answerFor, cardOf, effectLine, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
+import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
 import { el, plural } from "./dom.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
 import { loadStore, store } from "./store.js";
@@ -11,11 +11,24 @@ const example = () => {
   return mine.find((card) => reasonsFor(card).length) ?? mine.find((card) => card.slot && card.effects.length) ?? mine[0];
 };
 const cards = wanted.length ? wanted.map((key) => store.items.find((card) => card.key === key)) : [example()];
-const rows = query.getAll("row").map((key) => store.items.find((card) => card.key === key)).filter(Boolean);
-const more = Number(query.get("more"));
 const look = query.get("look");
+const highest = Number(query.get("height")) || window.innerHeight; // places.py knows how high each place is
 
-function pickup(card) {
+// What does not fit is counted instead of cut off. shorten() leaves out the least useful part, or says false.
+async function fit(draw, shorten, host = document.body) {
+  draw();
+  await document.fonts.ready;
+  while (host.scrollHeight > highest && shorten()) draw();
+}
+
+const KEYS = [["F7", "Shops", "shopList"], ["F8", "Build", "buildList"], ["F9", "Item", "itemCard"]];
+
+function keysLine(openKey) {
+  const keys = KEYS.filter(([, , part]) => store.status.overlay[part].on);
+  return keys.length > 0 && el("p", { class: "list-keys" }, keys.map(([key, name]) => el("span", { class: key === openKey ? "is-open" : "" }, el("kbd", {}, key), name)));
+}
+
+function pickup(card, shown) {
   const [first, ...others] = reasonsFor(card);
   const [word, detail] = verdict(card);
   const { note } = answerFor(card);
@@ -29,47 +42,60 @@ function pickup(card) {
       slot(card),
       el("div", {}, el("h2", {}, card.name), el("p", { class: "panel-kind" }, kindLine(card))),
     ),
-    look && !first && el("p", { class: "pickup-word" }, word || "Nothing to roll on this item", detail && el("small", {}, detail)),
+    !first && el("p", { class: "pickup-word" }, word || "Nothing to roll on this item", detail && el("small", {}, detail)),
     first && el("p", { class: `pickup-word is-${first.name}` }, word, first.detail && el("small", {}, first.detail)),
-    (look || first) && note && el("p", { class: "panel-note" }, note),
-    card.effects.length ? el("ul", { class: "effects" }, card.effects.map(effectLine)) : null,
-    others.length ? el("ul", { class: "pickup-reasons" }, others.map((reason) => el("li", {}, el("strong", {}, reason.word), reason.detail && el("small", {}, reason.detail)))) : null,
+    note && el("p", { class: "panel-note" }, note),
+    shown.effects > 0 && el("ul", { class: "effects" }, card.effects.slice(0, shown.effects).map(effectLine)),
+    shown.reasons > 0 && el("ul", { class: "pickup-reasons" }, others.slice(0, shown.reasons).map((reason) => el("li", {}, el("strong", {}, reason.word), reason.detail && el("small", {}, reason.detail)))),
+    shown.hidden > 0 && el("p", { class: "offer-more offer-quiet" }, `${shown.hidden} more in the app`),
   );
 }
 
-function pickupRow(card) {
+async function showCard(card, host, message) {
+  const shown = { reasons: Math.max(0, reasonsFor(card).length - 1), effects: card.effects.length, hidden: 0 };
+  const draw = () => host.replaceChildren(...[pickup(card, shown), message].filter(Boolean));
+  const shorten = () => {
+    const part = shown.reasons > 0 ? "reasons" : "effects";
+    if (shown[part] === 0) return false;
+    shown[part] -= 1;
+    shown.hidden += 1;
+    return true;
+  };
+  await fit(draw, shorten, host);
+}
+
+function pickupLine(card) {
   return el(
     "li",
-    { class: `offer rarity-${card.rarity}` },
-    slot(card, "slot-small"),
-    el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, card.name), el("p", {}, kindLine(card))),
+    { class: `offer rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}` },
+    slot(card, "slot-line"),
+    el("h3", { class: "item-name" }, card.name),
     el("p", { class: "verdict" }, verdict(card)[0]),
   );
 }
 
-function pickupPage(cards, rows, more) {
-  return [
-    ...cards.map(pickup),
-    rows.length > 0 && el("section", { class: "pickup-rest" }, el("h2", {}, "Also picked up"), el("ul", {}, rows.map(pickupRow))),
-    more > 0 && el("p", { class: "pickup-more" }, `${plural(more, "more new item")} in the app`),
-  ].filter(Boolean);
-}
-
 async function showPickups() {
-  const shown = { cards: cards.filter(Boolean), rows, more };
-  const draw = () => document.body.replaceChildren(...pickupPage(shown.cards, shown.rows, shown.more));
-  draw();
-  await document.fonts.ready;
-  // The picture is as high as the screen, so what does not fit is counted instead of cut off.
-  while (document.body.scrollHeight > window.innerHeight && (shown.rows.length || shown.cards.length > 1)) {
-    (shown.rows.length ? shown.rows : shown.cards).pop();
-    shown.more += 1;
-    draw();
-  }
+  const keys = query.getAll("pickup");
+  const shown = keys.length ? keys.map((key) => store.items.find((card) => card.key === key)).filter(Boolean) : [example()].filter(Boolean);
+  let more = Number(query.get("more"));
+  const draw = () => document.body.replaceChildren(
+    el(
+      "article",
+      { class: "pickup-lines" },
+      el("ul", {}, shown.map(pickupLine)),
+      more > 0 && el("p", { class: "offer-more" }, `${plural(more, "more new item")} in the app`),
+    ),
+  );
+  const shorten = () => {
+    if (shown.length < 2) return false;
+    shown.pop();
+    more += 1;
+    return true;
+  };
+  await fit(draw, shorten);
 }
 
 const MOST_ROWS = 4;
-const HIGHEST_SHOP = 800; // the list starts below the top of the screen
 
 function row(card, name, lines, word, detail) {
   return el(
@@ -97,12 +123,14 @@ function shopSection({ name, offers, trades, rows }) {
   );
 }
 
-function shopList(stops, quiet) {
+function shopList(stops, quietText, left) {
   return el(
     "article",
     { class: "shop-list" },
     stops.length ? stops.map(shopSection) : el("p", {}, "Nothing to buy or trade now."),
-    quiet.length > 0 && el("p", { class: "offer-more offer-quiet" }, `Nothing useful now: ${quiet.join(", ")}`),
+    left > 0 && el("p", { class: "offer-more offer-quiet" }, `${plural(left, "more place")} in the app`),
+    quietText && el("p", { class: "offer-more offer-quiet" }, quietText),
+    keysLine("F7"),
   );
 }
 
@@ -114,14 +142,16 @@ function offersWorthALook(shop, onScreen) {
 
 async function showOneShop(shop, onScreen) {
   const stop = offersWorthALook(shop, onScreen);
-  const draw = () => document.body.replaceChildren(el("article", { class: "shop-list is-one-shop" }, stop.offers.length ? shopSection(stop) : el("p", {}, `${shop} has nothing worth a look now.`)));
-  draw();
-  await document.fonts.ready;
-  while (document.body.scrollHeight > HIGHEST_SHOP && stop.rows > 1) {
+  const draw = () => document.body.replaceChildren(el("article", { class: "shop-list is-one-shop" }, stop.offers.length ? shopSection(stop) : el("p", {}, `${shop} has nothing worth a look now.`), keysLine()));
+  const shorten = () => {
+    if (stop.rows < 2) return false;
     stop.rows -= 1;
-    draw();
-  }
+    return true;
+  };
+  await fit(draw, shorten);
 }
+
+const usefulness = (card) => (isForBuild(card) ? 2 : reasonsFor(card).length ? 1 : 0);
 
 async function showShopList() {
   const all = buildStops().map(({ name, cards, groups }) => {
@@ -131,14 +161,26 @@ async function showShopList() {
   });
   const stops = all.filter(({ offers }) => offers.length);
   const quiet = all.filter(({ offers, isShop }) => isShop && !offers.length).map(({ name }) => name);
-  const draw = () => document.body.replaceChildren(shopList(stops, quiet));
-  draw();
-  await document.fonts.ready;
-  // The picture is as high as the screen. The longest shop gives up a row first, so every shop stays visible.
-  while (document.body.scrollHeight > window.innerHeight && stops.some(({ rows }) => rows > 0)) {
-    shortenLongest(stops);
-    draw();
-  }
+  const quietCount = quiet.length ? `Nothing useful now: ${plural(quiet.length, "merchant")}` : "";
+  let quietText = quiet.length ? `Nothing useful now: ${quiet.join(", ")}` : "";
+  let left = 0;
+  const best = Math.max(0, ...stops.flatMap(({ offers }) => offers.map(usefulness)));
+  const draw = () => document.body.replaceChildren(shopList(stops, quietText, left));
+  const shorten = () => {
+    const lastUse = ({ offers, rows }) => usefulness(offers[rows - 1]);
+    const lesser = stops.filter((stop) => stop.rows > 0 && lastUse(stop) < best);
+    if (quietText !== quietCount) quietText = quietCount;
+    else if (lesser.length) {
+      const least = Math.min(...lesser.map(lastUse));
+      shortenLongest(lesser.filter((stop) => lastUse(stop) === least));
+    } else if (stops.at(-1)?.rows === 0) {
+      stops.pop();
+      left += 1;
+    } else if (stops.length) shortenLongest(stops);
+    else return false;
+    return true;
+  };
+  await fit(draw, shorten);
 }
 
 function shortenLongest(parts) {
@@ -184,25 +226,28 @@ function buildItem(item) {
   return el("div", { class: "build-item" }, el("div", { class: "shop-head" }, el("h3", {}, item.name), el("p", { class: "offer-more" }, `${item.done} of ${item.total}`)), shownLines(item));
 }
 
-function buildList(build, now, items, readyText) {
+const countOf = (parts) => parts.flatMap(({ lines, rows }) => lines.slice(0, rows)).reduce((sum, { count }) => sum + count, 0);
+
+function buildList(build, now, items, hidden, readyText) {
   const { advice, classes } = store.builds;
-  const hidden = [now, ...items].flatMap(({ lines, rows }) => lines.slice(rows)).reduce((sum, { count }) => sum + count, 0);
   const unlocked = new Set(classes.flatMap(({ traits }) => traits).filter((trait) => trait.unlocked).map(({ id }) => id));
   return el(
     "article",
     { class: "shop-list build-list" },
     el("div", { class: "shop-head" }, el("h1", {}, build.name), el("p", { class: "offer-more" }, `${advice.done} of ${advice.total} ready`)),
     now.rows > 0 && el("section", { class: "is-wanted" }, el("h2", {}, "Get it now"), shownLines(now)),
-    items.length > 0 && el("section", {}, el("h2", {}, "Still missing"), items.map(buildItem), hidden > 0 && el("p", { class: "offer-more offer-quiet" }, `${hidden} more in the app`)),
+    items.length > 0 && el("section", {}, el("h2", {}, "Still missing"), items.map(buildItem)),
+    hidden > 0 && el("p", { class: "offer-more offer-quiet" }, `${hidden} more in the app`),
     readyText && el("p", { class: "offer-more offer-quiet" }, readyText),
     build.traits.length > 0 && el("p", { class: "offer-more offer-quiet" }, `${build.traits.filter(({ id }) => unlocked.has(id)).length} of ${plural(build.traits.length, "trait")} unlocked`),
+    keysLine("F8"),
   );
 }
 
 async function showBuildList() {
   const build = store.builds.builds.find(({ active }) => active);
   if (!build) {
-    document.body.replaceChildren(el("article", { class: "shop-list build-list" }, el("h1", {}, "No build in use"), el("p", {}, "Choose one in the app, on the Builds page.")));
+    document.body.replaceChildren(el("article", { class: "shop-list build-list" }, el("h1", {}, "No build in use"), el("p", {}, "Choose one in the app, on the Builds page."), keysLine("F8")));
     return;
   }
   const { pieces } = store.builds.advice;
@@ -211,15 +256,18 @@ async function showBuildList() {
   const items = pieces.filter(({ done, total }) => done < total).map((piece) => part(missingLines(piece), piece));
   const ready = pieces.filter(({ done, total }) => done === total).map(({ name }) => name);
   let readyText = ready.length ? `Ready: ${ready.join(", ")}` : "";
-  const draw = () => document.body.replaceChildren(buildList(build, now, items, readyText));
-  draw();
-  await document.fonts.ready;
+  const everything = countOf([now, ...items]);
+  const draw = () => document.body.replaceChildren(buildList(build, now, items, everything - countOf([now, ...items]), readyText));
   const shorter = ready.length ? `${plural(ready.length, "item")} ready` : "";
-  while (document.body.scrollHeight > window.innerHeight && [now, ...items].some(({ rows }) => rows > 0)) {
+  const shorten = () => {
     if (readyText !== shorter) readyText = shorter;
-    else shortenLongest(items.some(({ rows }) => rows > 0) ? items : [now]);
-    draw();
-  }
+    else if (items.some(({ rows }) => rows > 1)) shortenLongest(items);
+    else if (items.length) items.pop();
+    else if (now.rows > 1) now.rows -= 1;
+    else return false;
+    return true;
+  };
+  await fit(draw, shorten);
 }
 
 if (query.has("shop")) {
@@ -229,10 +277,16 @@ if (query.has("shop")) {
 } else if (query.has("build")) {
   await showBuildList();
 } else if (query.has("sheet")) {
-  document.body.append(el("div", { class: "card-sheet" }, cards.map((card) => el("div", {}, pickup(card)))));
+  const cells = cards.map(() => el("div"));
+  document.body.append(el("div", { class: "card-sheet", style: `--highest: ${highest}px` }, cells));
+  await Promise.all(cards.map((card, index) => showCard(card, cells[index])));
+} else if (query.has("look")) {
+  const [card] = cards;
+  const message = look === "last" && el("p", { class: "pickup-more" }, card ? "No item name found on the screen. This is your last pickup." : "No item name found on the screen.");
+  if (card) await showCard(card, document.body, message);
+  else document.body.replaceChildren(message);
 } else {
   await showPickups();
-  if (look === "last") document.body.append(el("p", { class: "pickup-more" }, cards[0] ? "No item name found on the screen. This is your last pickup." : "No item name found on the screen."));
 }
 
 await document.fonts.ready;

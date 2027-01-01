@@ -4,7 +4,8 @@ from functools import partial
 
 import pytest
 
-from app.wicked_app.key_lists import KeyList, OpenList, build_list_content, shop_list_content
+from app.wicked_app.key_lists import KeyList, ListSteps, build_list_content, shop_list_content
+from app.wicked_app.places import LIST_SECONDS, PlaceOwners
 
 
 def _trade(name: str, held: int, count: int = 3) -> dict[str, object]:
@@ -122,7 +123,7 @@ def test_without_an_active_build_the_list_says_so():
 
 
 def _two_lists(tmp_path) -> tuple[KeyList, KeyList]:
-    make_list = partial(KeyList, query="", make_key=None, taken_message="", open_list=OpenList(), read_content=str, is_on=True, address="", work_dir=tmp_path)
+    make_list = partial(KeyList, query="", make_key=None, taken_message="", owners=PlaceOwners(), read_content=str, is_on=True, address="", work_dir=tmp_path)
     return make_list(name="shop list"), make_list(name="build list")
 
 
@@ -151,6 +152,59 @@ def test_leaving_the_game_closes_the_list_and_a_list_that_is_off_closes_only_its
     assert not build_list.is_asked
 
 
+def test_both_sticks_step_through_the_lists_that_are_on(tmp_path):
+    shop_list, build_list = lists = _two_lists(tmp_path)
+    steps = ListSteps(lists)
+
+    def step():
+        steps.step()
+        return shop_list.is_asked, build_list.is_asked
+
+    assert [step() for _ in range(4)] == [(True, False), (False, True), (False, False), (True, False)]
+    shop_list.close()
+    shop_list.is_on = False
+    assert [step() for _ in range(3)] == [(False, True), (False, False), (False, True)]
+    build_list.close()
+    build_list.is_on = False
+    assert step() == (False, False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
+def test_an_open_list_moves_to_the_right_in_a_shop_and_closes_by_itself_in_the_world(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    from app.wicked_app import overlay
+
+    clock, moments, places = [0.0], [], []
+    window = SimpleNamespace(prepare=lambda picture, left, top: places.append((left, top)), show_again=lambda: places.append("shown"), hide=lambda: places.append("hidden"), close=lambda: None)
+    key = SimpleNamespace(listen=lambda is_wanted: None, is_taken=False, was_pressed=lambda: len(moments) == 1)
+    owners = PlaceOwners(lambda: clock[0])
+    shop_list = KeyList(name="shop list", query="", make_key=lambda overlay: key, taken_message="", owners=owners, read_content=str, is_on=True, address="", work_dir=tmp_path)
+    shop_list._picture = Image.new("RGBA", (432, 500))
+
+    def wait(_seconds):
+        moments.append(None)
+        if len(moments) == 2:
+            owners.set_shop(True)
+        if len(moments) == 3:
+            owners.set_shop(False)
+        if len(moments) == 4:
+            clock[0] += LIST_SECONDS
+        if len(moments) == 5:
+            shop_list.stop()
+
+    monkeypatch.setattr(overlay, "OverlayWindow", lambda: window)
+    monkeypatch.setattr(overlay, "is_game_in_front", lambda: True)
+    monkeypatch.setattr(overlay, "find_game", lambda: 1)
+    monkeypatch.setattr(overlay, "window_rect", lambda window: (0, 0, 1920, 1080))
+    monkeypatch.setattr(overlay, "wait_for_key", wait)
+    shop_list._show_loop()
+
+    assert places == [(24, 250), "shown", (1464, 230), (24, 250), "hidden"]
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
 def test_a_list_is_drawn_again_only_for_new_content_or_a_new_game_size(tmp_path, monkeypatch):
     from app.wicked_app import overlay
@@ -176,7 +230,7 @@ def test_a_new_picture_keeps_the_message_about_a_taken_key(tmp_path, monkeypatch
     from app.wicked_app import overlay
 
     key = SimpleNamespace(listen=lambda is_wanted: None, is_taken=True, was_pressed=lambda: False)
-    taken = KeyList(name="build list", query="", make_key=lambda overlay: key, taken_message="Another program uses F8.", open_list=OpenList(), read_content=str, is_on=True, address="", work_dir=tmp_path)
+    taken = KeyList(name="build list", query="", make_key=lambda overlay: key, taken_message="Another program uses F8.", owners=PlaceOwners(), read_content=str, is_on=True, address="", work_dir=tmp_path)
     monkeypatch.setattr(overlay, "is_game_in_front", lambda: False)
     monkeypatch.setattr(overlay, "wait_for_key", lambda seconds: taken.stop())
     monkeypatch.setattr(overlay, "find_game", lambda: 1)
