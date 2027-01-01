@@ -8,7 +8,8 @@ A local Windows app: FastAPI and SQLite in `app/wicked_app`, plain JavaScript in
 - Never read `AccountSettings` files. They hold sign-in tokens.
 - Never put game files, pictures or fonts of the game, saves, Steam IDs or local paths in Git. `scripts/check_private.py` refuses them.
 - The server listens on this PC only. It has no login.
-- `CHANGELOG.md` holds checked changes only.
+- `CHANGELOG.md` holds checked changes only. Write them under `Not released yet`, in `New`, `Better` or `Fixed`.
+- A merge to `main` makes the version by itself: `feat:` raises the second number, `fix:` and `perf:` the third, and `feat!:` the first. Never change the version by hand.
 
 ## Checks
 
