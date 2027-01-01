@@ -2,50 +2,69 @@
 
 ## Not released yet
 
+### New
+
 - Everything over the game has a fixed place: lists at the left, the item card at the right, pickups at the bottom right. Nothing is higher than its place. What does not fit is counted.
+- Both sticks of a controller step through the shops, your build and closed. A list that is off is left out.
+- Each list shows the keys **F7**, **F8** and **F9** at the bottom, without the ones that are off.
+- The app warns you before you take an item apart that another saved build of yours can use, and names that build.
+- When a gem of your build is inside another item, the app says so, and if taking it out destroys that item.
+- **F9** also explains rewards and items that you sold.
+
+### Better
+
+- Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
 - In a shop, **F7** and **F8** open at the right, so they do not cover your bag. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
 - A pickup is one line per item with its name and answer, for 5 seconds. Before, it was a full card.
 - **F7** and **F8** close by themselves after 30 seconds, but not in a shop.
-- Both sticks of a controller step through the shops, your build and closed. A list that is off is left out.
-- Each list shows the keys **F7**, **F8** and **F9** at the bottom, without the ones that are off.
-- The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
-- Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
-- An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
-- Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.
-- The app warns you before you take an item apart that another saved build of yours can use, and names that build.
-- When a gem of your build is inside another item, the app says so, and if taking it out destroys that item.
-- **Builds** counts an enchantment, gem or rune as ready only when it is on an item that you own.
-- The switches for the two build reasons now work in **Next stop** and the F7 list too. A donor in a shop follows the donor switch.
-- **F9** also explains rewards and items that you sold.
-- **F8** shows the list of your active build over the game: what you can get now, what is still missing and what is ready. The Settings page has a switch for it.
-- The card of the item that you look at is now on **F9**. It was on F8.
-- The lists over the game follow at once when you save, choose or delete a build.
 - The window works from 420 pixels wide. Item names stay whole, and no page scrolls sideways. Below 1250 pixels, an item opens as a panel at the right, next to the list.
 - **Next stop**, **My items** and **Database** keep your merchant, place, search and scroll position when you go to another page and come back.
 - **Builds**: Save stays on the screen while you scroll. After you paste a planner link, the page says first how much it found and what it left out.
 - Words that ask nothing of you, such as "Wait" and "Low roll", are quieter than words such as "Buy".
 - **Settings** has one table for everything that the app shows over the game: the key, what it shows and the switch.
+
+### Fixed
+
+- An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
+- Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.
+- **Builds** counts an enchantment, gem or rune as ready only when it is on an item that you own.
+- The switches for the two build reasons now work in **Next stop** and the F7 list too. A donor in a shop follows the donor switch.
+- The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
+
+## 1.1.0 (2027-01-01)
+
+### New
+
 - When you trade with a merchant in the game, a list next to the shop shows what is worth a look there, and why. Those items get a gold frame. The Settings page has a switch for it.
-- **Next stop** and the F7 list use your highlight reasons for what shops sell, such as a high roll or better than what you wear.
-- A new highlight reason: a higher item level than what you wear.
-- Cards over the game are ready about six times as fast. The app draws them itself, and starts Microsoft Edge only when that fails.
-- The app reads a new save about three times as fast.
-- **Next stop** says first when no shop or reward has anything for your build.
-- **Builds** shows enchantments without a donor together, with the reason once.
-- Enchantment names show an X for each number, such as "Gain Taint for X seconds". Before, they said "Gain Taint for seconds".
-- **Builds** counts only what the build asks for. "Any helmet" was ready as soon as you wore one.
+- **F8** shows the list of your active build over the game: what you can get now, what is still missing and what is ready. The Settings page has a switch for it.
 - **Builds**, **New build** can read a No Muffins for the Wicked planner link. Paste it, check the items, enchantments, gems, runes and traits, and save. A link to their builds is next to it, and opens in your browser.
 - A build can have traits. The build page shows which ones you have unlocked, and what the others cost.
-- An item of a build can be of any rarity.
-- Every shopkeeper has a real face, taken from the map of the game. The app reads the game once more by itself for this.
-- My items shows only what your save really lists. Items that you do not have, such as gems from the log of past events, are gone and no longer count in "You own".
-- A save that the app cannot read gives a clear message instead of guesses.
-- Every enchantment shows the text that the game links to it. Some of them, such as "Deal Damage on Block", had the text of another one.
-- The app keeps one copy of each save that it reads. Before, old copies stayed in the data folder.
-- The app starts about two seconds faster, and its database is less than a third of the size.
 - **Bounties and challenges** shows the rewards per bounty or challenge, with its name, picture, area or goal. It lists only the ones that are active now, with all their items.
+- A new highlight reason: a higher item level than what you wear.
+- Every shopkeeper has a real face, taken from the map of the game. The app reads the game once more by itself for this.
 
-## 1.0.0
+### Better
+
+- The card of the item that you look at is now on **F9**. It was on F8.
+- **Next stop** and the F7 list use your highlight reasons for what shops sell, such as a high roll or better than what you wear.
+- **Next stop** says first when no shop or reward has anything for your build.
+- The lists over the game follow at once when you save, choose or delete a build.
+- **Builds** shows enchantments without a donor together, with the reason once.
+- An item of a build can be of any rarity.
+- A save that the app cannot read gives a clear message instead of guesses.
+- Cards over the game are ready about six times as fast. The app draws them itself, and starts Microsoft Edge only when that fails.
+- The app reads a new save about three times as fast.
+- The app starts about two seconds faster, and its database is less than a third of the size.
+- The app keeps one copy of each save that it reads. Before, old copies stayed in the data folder.
+
+### Fixed
+
+- **Builds** counts only what the build asks for. "Any helmet" was ready as soon as you wore one.
+- My items shows only what your save really lists. Items that you do not have, such as gems from the log of past events, are gone and no longer count in "You own".
+- Every enchantment shows the text that the game links to it. Some of them, such as "Deal Damage on Block", had the text of another one.
+- Enchantment names show an X for each number, such as "Gain Taint for X seconds". Before, they said "Gain Taint for seconds".
+
+## 1.0.0 (2026-12-28)
 
 The first version of Wickedly Overlay.
 
