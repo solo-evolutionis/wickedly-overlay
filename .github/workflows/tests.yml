@@ -19,3 +19,28 @@ jobs:
       - run: uv run --frozen python scripts/check_private.py
       - run: uv run --frozen python -m pytest tests -q
       - run: uv run --frozen python scripts/smoke.py
+
+  release:
+    if: github.event_name == 'push'
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make the next version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python3 scripts/release.py "$RUNNER_TEMP/notes.md")
+          if [ -z "$tag" ]; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: release $tag"
+          git tag "$tag"
+          git push --atomic origin HEAD:main "$tag"
+          gh release create "$tag" --title "Wickedly Overlay ${tag#v}" --notes-file "$RUNNER_TEMP/notes.md"
