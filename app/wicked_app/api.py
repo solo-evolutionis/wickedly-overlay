@@ -505,14 +505,13 @@ def create_app(
     def set_overlay_route(request: OverlayRequest) -> dict[str, object]:
         with database_lock:
             set_option(connection, request.option, request.on)
-        if request.option == "shop-list":
-            shop_list.is_on = request.on
-        if request.option == "item-card":
-            item_card.is_on = request.on
-        if request.option == "shop-highlights":
-            shop_watch.is_on = request.on
-        for part in (shop_list, item_card, shop_watch):  # a switch can change what they show
+        parts = {"shop-list": shop_list, "item-card": item_card, "shop-highlights": shop_watch}
+        if part := parts.get(request.option):
+            part.is_on = request.on
             part.save_was_read()
+        if request.option.startswith(OPTION_PREFIX):  # a reason can change what they all show
+            for part in parts.values():
+                part.save_was_read()
         return overlay_state()
 
     @app.get("/api/highlights")

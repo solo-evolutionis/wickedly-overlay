@@ -124,6 +124,15 @@ def test_the_reasons_can_be_switched_and_stay_so(tmp_path):
     assert (on["highlight-perfect"], on["highlight-enchanted"]) == (False, True)
 
 
+def test_the_highlights_in_the_shop_can_be_switched_and_stay_so(tmp_path):
+    settings = AppSettings(data_root=tmp_path, game_install=tmp_path / "game", save_root=None)
+    client = TestClient(create_app(settings))
+    assert client.get("/api/status").json()["overlay"]["shopHighlights"] == {"on": True, "error": ""}
+
+    assert client.post("/api/overlay", json={"option": "shop-highlights", "on": False}).json()["shopHighlights"]["on"] is False
+    assert TestClient(create_app(settings)).get("/api/status").json()["overlay"]["shopHighlights"]["on"] is False
+
+
 def test_a_card_that_fails_does_not_stop_the_next_one(tmp_path, monkeypatch):
     shown, is_done = [], threading.Event()
 
