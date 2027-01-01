@@ -1,0 +1,21 @@
+name: Title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: The title says what kind of change this is
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|docs|test|refactor|ci|chore)(\([^)]+\))?!?: [^ ]'
+          if [[ "$TITLE" =~ $pattern ]]; then exit 0; fi
+          echo "::error::Start the title with feat:, fix: or perf: for a new version, or with docs:, test:, refactor:, ci: or chore: for none. Example: 'feat: next steps for your build'."
+          exit 1

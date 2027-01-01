@@ -10,6 +10,7 @@ A local Windows app: FastAPI and SQLite in `app/wicked_app`, plain JavaScript in
 - The server listens on this PC only. It has no login.
 - `CHANGELOG.md` holds checked changes only. Write them under `Not released yet`, in `New`, `Better` or `Fixed`.
 - A merge to `main` makes the version by itself: `feat:` raises the second number, `fix:` and `perf:` the third, and `feat!:` the first. Never change the version by hand.
+- Commits and titles of pull requests start with one of those words, or with `docs:`, `test:`, `refactor:`, `ci:` or `chore:` when nothing changes for the player. The title takes the word of its largest change, because a squash merge can make it the only commit.
 
 ## Checks
 
