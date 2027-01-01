@@ -13,6 +13,7 @@ export function renderBuilds(main, wanted) {
   const work = el("section", { class: "work" });
   const side = el("nav", { class: "side", "aria-label": "Builds" });
   let current = null;
+  let create = null;
 
   const open = (button, show) => {
     markCurrent(side, button);
@@ -51,7 +52,7 @@ export function renderBuilds(main, wanted) {
         onclick: () => use(build),
       }),
     );
-    const create = sideButton({ title: "New build", detail: "Choose items and enchantments", onclick: () => open(create, () => edit(null)) });
+    create = sideButton({ title: "New build", detail: "Choose items and enchantments", onclick: () => open(create, () => edit(null)) });
     const donors = sideButton({ title: "Find a donor", detail: "Pick an enchantment, see who has it", onclick: () => open(donors, () => showDonorFinder(work, panel)) });
     const classButton = sideButton({ title: "Classes", detail: "Your points, traits and runes", onclick: () => open(classButton, () => showClasses(work, classes)) });
     side.replaceChildren(el("h2", {}, "Your builds"), ...buttons, create, el("h2", {}, "Tools"), donors, classButton);
@@ -70,7 +71,7 @@ export function renderBuilds(main, wanted) {
 
   main.replaceChildren(side, work, panel.host);
   draw();
-  if (wanted === "new") edit(null);
+  if (wanted === "new") create.click();
 }
 
 function showNeeds(work, panel, build, advice, { edit, remove }) {
@@ -94,6 +95,16 @@ function showNeeds(work, panel, build, advice, { edit, remove }) {
   if (first) panel.showCard(first);
 }
 
+// Needs that are missing for the same reason share one row, so the reason is there once.
+function needRows(needs) {
+  const rows = new Map();
+  for (const need of needs) {
+    const key = need.status === "missing" && !need.others?.length ? need.note : need;
+    rows.set(key, [...(rows.get(key) ?? []), need]);
+  }
+  return [...rows.values()];
+}
+
 function pieceNeeds(piece, panel) {
   const row = (id, title = null) => {
     const card = cardOf(id);
@@ -111,12 +122,13 @@ function pieceNeeds(piece, panel) {
       ? el(
           "ul",
           { class: "needs" },
-          needs.map((need) => {
+          needRows(needs).map((alike) => {
+            const [need] = alike;
             const card = need.status !== "done" && need.cardId ? cardOf(need.cardId) : null;
             return el(
               "li",
               { class: `need is-${need.status}` },
-              el("div", { class: "need-line" }, el("span", {}, need.label ?? need.name), el("strong", {}, STATUS[need.status])),
+              el("div", { class: "need-line" }, el("div", {}, alike.map(({ label, name }) => el("div", {}, label ?? name))), el("strong", {}, STATUS[need.status])),
               need.note && el("p", { class: "group-note" }, need.note),
               card && row(card.id),
               need.others?.length

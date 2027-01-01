@@ -72,7 +72,7 @@ function group(title, cards, build, note = null) {
   return cards.length ? el("section", { class: "group" }, el("h2", {}, title), note, build(cards)) : null;
 }
 
-export function renderNextStop(main, wanted) {
+export function renderNextStop(main, wantedName) {
   const stops = buildStops();
   const panel = panelHost();
   const work = el("section", { class: "work" });
@@ -101,9 +101,12 @@ export function renderNextStop(main, wanted) {
   const show = (stop, isChoice = false) => {
     const { wanted, payable, special, unpayable, plain } = stop.groups;
     const hasActivities = stop.activities.length > 0;
-    const lead = hasActivities ? activeText(stop.activities) : shopLead(stop);
+    const { advice } = store.builds;
+    const isNothingForBuild = !isChoice && stop.name !== wantedName && advice?.done < advice?.total && !stops.some(({ groups }) => groups.wanted.length);
+    const about = hasActivities ? activeText(stop.activities) : shopLead(stop);
+    const lead = isNothingForBuild ? `${headline(stop)}. ${about}` : about;
     work.replaceChildren(
-      el("h1", {}, headline(stop)),
+      el("h1", {}, isNothingForBuild ? "No shop or reward has anything for your build now" : headline(stop)),
       lead && el("p", { class: "lead" }, lead),
       ...(hasActivities ? activitySections(stop.activities, rows) : shopSections(stop)),
     );
@@ -124,5 +127,5 @@ export function renderNextStop(main, wanted) {
   side.append(el("p", { class: "side-note" }, "A shop shows here after you have talked to its merchant."));
   if (!store.builds.builds.length) side.prepend(el("p", { class: "side-note" }, "Make a build to see what to buy. ", el("a", { href: "#builds/new" }, "New build")));
   main.replaceChildren(side, work, panel.host);
-  show(stops.find((stop) => stop.name === wanted) ?? stops[0]);
+  show(stops.find((stop) => stop.name === wantedName) ?? stops[0]);
 }
