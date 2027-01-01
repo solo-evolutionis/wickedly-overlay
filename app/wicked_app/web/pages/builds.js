@@ -1,4 +1,4 @@
-import { cardOf, itemRow, nextSteps, panelHost } from "../card.js";
+import { cardOf, effectIcon, itemRow, loudness, nextSteps, panelHost, partSlot, placeLine, slot, verdict, wantedClass } from "../card.js";
 import { el, emptyState, markCurrent, plural, sideButton } from "../dom.js";
 import { post, request, store } from "../store.js";
 import { refreshHeader, tell } from "../main.js";
@@ -95,52 +95,67 @@ function showNeeds(work, panel, build, advice, { edit, remove }) {
   if (first) panel.showCard(first);
 }
 
-// Needs that are missing for the same reason share one row, so the reason is there once.
-function needRows(needs) {
-  const rows = new Map();
-  for (const need of needs) {
-    const key = need.status === "missing" && !need.others?.length ? need.note : need;
-    rows.set(key, [...(rows.get(key) ?? []), need]);
-  }
-  return [...rows.values()];
+function pieceHead(piece, panel) {
+  const card = cardOf(piece.base.cardId);
+  const [word] = card ? verdict(card) : ["Not yours yet"];
+  const content = [
+    card ? slot(card) : partSlot(piece),
+    el("span", { class: "item-text" }, el("span", { class: "item-name" }, card?.name ?? piece.name), el("span", { class: "item-kind" }, [piece.slot, card && placeLine(card)].filter(Boolean).join(". "))),
+    el("span", { class: `verdict ${card ? loudness(word) : "is-quiet"}` }, word, el("small", {}, piece.done === piece.total ? "Ready" : `${piece.done} of ${piece.total} ready`)),
+  ];
+  const row = card
+    ? el("button", { type: "button", class: `item-row rarity-${card.rarity}${wantedClass(card)}`, "data-card": card.key, onclick: (event) => panel.showCard(card, event.currentTarget) }, content)
+    : el("div", { class: `item-row is-away rarity-${piece.rarity}` }, content);
+  return el("h2", {}, row);
+}
+
+function partRow(need, next, panel) {
+  const card = cardOf(need.cardId);
+  const isItself = card !== undefined && card.name === need.name;
+  const note = next?.status === need.status && next.note === need.note ? "" : need.note; // parts with one reason show it once
+  const text = [need.label ? effectIcon(need) : partSlot(need, "slot-small"), el("span", { class: "part-text" }, need.label ?? need.name, need.does && el("small", {}, need.does)), el("strong", {}, STATUS[need.status])];
+  return el(
+    "li",
+    { class: `need is-${need.status}` },
+    isItself ? el("button", { type: "button", class: "part-line", "data-card": card.key, onclick: (event) => panel.showCard(card, event.currentTarget) }, text) : el("div", { class: "part-line" }, text),
+    note && el("p", { class: "group-note" }, note),
+    card && !isItself ? itemRow(card, panel.showCard) : null,
+    need.others?.length
+      ? el("details", { class: "later" }, el("summary", {}, plural(need.others.length, "other donor")), el("div", { class: "rows" }, need.others.map((id) => itemRow(cardOf(id), panel.showCard))))
+      : null,
+  );
+}
+
+function partGroup(title, needs, note, panel, warning = "") {
+  if (!needs.length && !note) return null;
+  return el(
+    "div",
+    { class: "parts-of-item" },
+    el("h3", {}, title),
+    warning && el("p", { class: "group-note is-warning" }, warning),
+    needs.length > 0 && el("ul", { class: "needs" }, needs.map((need, index) => partRow(need, needs[index + 1], panel))),
+    note && el("p", { class: "group-note" }, note),
+  );
 }
 
 function pieceNeeds(piece, panel) {
-  const row = (id, title = null) => {
-    const card = cardOf(id);
-    return card ? itemRow(card, panel.showCard, title) : null;
-  };
-  const needs = [...piece.effects, ...piece.gems, ...piece.runes];
-  const wear = piece.wear.map(({ cardId }) => row(cardId)).filter(Boolean);
-  const better = piece.better.map((id) => row(id)).filter(Boolean);
+  const rows = (ids) => ids.map(cardOf).filter(Boolean).map((card) => itemRow(card, panel.showCard));
+  const wear = rows(piece.wear.map(({ cardId }) => cardId));
+  const better = rows(piece.better);
   return el(
     "section",
-    { class: "group" },
-    el("h2", {}, piece.name, el("span", { class: "progress" }, piece.done === piece.total ? "Ready" : `${piece.done} of ${piece.total}`)),
-    row(piece.base.cardId),
-    piece.base.note && el("p", { class: "group-note" }, piece.base.note),
-    needs.length
-      ? el(
-          "ul",
-          { class: "needs" },
-          needRows(needs).map((alike) => {
-            const [need] = alike;
-            const card = need.cardId ? cardOf(need.cardId) : null;
-            return el(
-              "li",
-              { class: `need is-${need.status}` },
-              el("div", { class: "need-line" }, el("div", {}, alike.map(({ label, name }) => el("div", {}, label ?? name))), el("strong", {}, STATUS[need.status])),
-              need.note && el("p", { class: "group-note" }, need.note),
-              card && row(card.id),
-              need.others?.length
-                ? el("details", { class: "later" }, el("summary", {}, plural(need.others.length, "other donor")), el("div", { class: "rows" }, need.others.map((id) => row(id))))
-                : null,
-            );
-          }),
-        )
-      : null,
-    wear.length ? el("div", { class: "better" }, el("h3", {}, "Wear this until then"), el("div", { class: "rows" }, wear)) : null,
-    better.length ? el("div", { class: "better" }, el("h3", {}, "Better copy for sale"), el("div", { class: "rows" }, better)) : null,
+    { class: "group build-piece" },
+    pieceHead(piece, panel),
+    el(
+      "div",
+      { class: "piece-parts" },
+      piece.base.note && el("p", { class: "group-note" }, piece.base.note),
+      partGroup(piece.gemSlots === null ? "Gems" : `Gems, ${plural(piece.gemSlots, "slot")}`, piece.gems, piece.gemsNote, panel, piece.makeRoom),
+      partGroup("Enchantments", piece.effects, piece.effectsNote, panel),
+      partGroup("Runes", piece.runes, piece.runesNote, panel),
+      wear.length ? el("div", { class: "better" }, el("h3", {}, "Wear this until then"), el("div", { class: "rows" }, wear)) : null,
+      better.length ? el("div", { class: "better" }, el("h3", {}, "Better copy for sale"), el("div", { class: "rows" }, better)) : null,
+    ),
   );
 }
 

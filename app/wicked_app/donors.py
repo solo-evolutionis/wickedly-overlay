@@ -33,7 +33,7 @@ def donors_by_effect(cards: list[dict[str, Any]], kept: Collection[str]) -> dict
 def find_donors(
     piece: dict[str, Any], base: dict[str, Any] | None, key: str, cards: list[dict[str, Any]], kept: Collection[str]
 ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    rarity = _target_rarity(piece, base)
+    rarity = target_rarity(piece, base)
     found = [
         (card, effect)
         for card in cards
@@ -48,14 +48,14 @@ def has_rarity(piece: dict[str, Any], card: dict[str, Any]) -> bool:
     return piece["rarity"] in ("any", card["rarity"])
 
 
-def _target_rarity(piece: dict[str, Any], base: dict[str, Any] | None) -> str:
+def target_rarity(piece: dict[str, Any], base: dict[str, Any] | None) -> str:
     return base["rarity"] if base and piece["rarity"] == "any" else piece["rarity"]
 
 
 def transfer_problem(piece: dict[str, Any], base: dict[str, Any] | None) -> str:
     if piece["slot"] == "ring":
         return RING_NOTE
-    if _target_rarity(piece, base) == "legendary":
+    if target_rarity(piece, base) == "legendary":
         return LEGENDARY_NOTE
     if base is None:
         return ""

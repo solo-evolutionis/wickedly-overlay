@@ -251,6 +251,27 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 .need.is-done strong, .need.is-have strong { color: var(--good); }
 .need.is-get strong { color: var(--gold); }
 .need .later { margin-top: 0.25rem; }
+.build-piece { padding-bottom: 1rem; background: rgb(23 29 34 / 82%); }
+.build-piece > h2 { margin: 0; }
+.build-piece > h2 > .item-row { background: none; }
+.build-piece > h2 > .item-row:is(button):hover { background: var(--raised-hover); }
+.build-piece .verdict small { text-wrap: nowrap; }
+.is-away .slot img { opacity: 0.5; filter: grayscale(0.7); }
+.piece-parts { display: grid; gap: 1rem; padding: 0 1rem 0 6.85rem; }
+.piece-parts .better { margin: 0; }
+.piece-parts h3 { font: 1rem var(--body); color: var(--gold); }
+.piece-parts .group-note { margin: 0.25rem 0 0; }
+.piece-parts .is-warning { color: var(--taken-out); }
+.build-piece .item-kind { font: 0.95rem/1.4 var(--body); }
+.piece-parts .item-row { background: var(--ground); }
+.parts-of-item .needs { margin-top: 0.3rem; }
+.parts-of-item .need:first-child { border-top: 0; }
+.part-line { display: flex; align-items: center; gap: 0.75rem; width: 100%; padding: 0; border: 0; background: none; text-align: left; }
+button.part-line:is(:hover, [aria-pressed="true"]) { background: var(--raised-hover); }
+.part-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.part-text small { display: block; color: var(--text-soft); }
+.part-line strong { flex: none; font-weight: 400; color: var(--text-soft); }
+@media (max-width: 700px) { .piece-parts { padding-left: 1rem; } }
 .better { margin-top: 1rem; }
 .better h3 { margin-bottom: 0.6rem; }
 .unlocks { display: grid; margin: 0.4rem 0 1.25rem; list-style: none; }

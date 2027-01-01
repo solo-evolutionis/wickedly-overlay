@@ -6,12 +6,13 @@ from collections import Counter
 from itertools import chain
 from typing import Any, Collection, Iterable
 
-from .database import known_value
-from .donors import EMBER, choose_donors, donor_note, find_donors, has_rarity, is_for_now, transfer_problem
+from .database import _clean_modifier_display_name, known_value
+from .donors import EMBER, choose_donors, donor_note, find_donors, has_rarity, is_for_now, target_rarity, transfer_problem
 from .equipment import HAVE, LATER, NOW, tier
 from .item_sources import ItemSources
 from .merchants import readable_name
 from .next_steps import next_steps
+from .player_items import LEGENDARY_GEM_SLOTS
 
 
 TIER_STATUS = {HAVE: "have", NOW: "get", LATER: "later"}
@@ -83,6 +84,15 @@ def trait_name(asset_name: str, names: dict[str, str]) -> str:
     return names.get(asset_name) or readable_name(asset_name.rpartition("Trait")[2])
 
 
+def part_facts(connection: sqlite3.Connection) -> dict[str, dict[str, str | None]]:
+    """The picture of each item, gem and rune, and what a gem does."""
+    rows = connection.execute("select catalogue_id, image_path, modifier_data from catalogue_items where record_type in ('item', 'rune')")
+    return {
+        row["catalogue_id"]: {"image": row["image_path"], "does": _clean_modifier_display_name(json.loads(row["modifier_data"]).get("effectText"), "")}
+        for row in rows
+    }
+
+
 def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     rune_names = {
         identifier.removeprefix("assetGuid:"): row["display_name"]
@@ -127,6 +137,7 @@ def build_advice(
     classes: list[dict[str, Any]],
     protected: dict[str, str] | None = None,
     sources: ItemSources | None = None,
+    facts: dict[str, dict[str, str | None]] | None = None,
 ) -> dict[str, Any]:
     """Match one build with the player's items: what each piece still needs, and what to do with each card.
 
@@ -161,8 +172,12 @@ def build_advice(
     for index, (piece, base, better_items) in enumerate(zip(pieces, bases, better)):
         slot_name = SLOT_NAMES[piece["slot"]]
         is_owned = _is_owned(piece, base)
+        fixed = _fixed_parts(piece, base)
+        gems, no_slot, make_room = _gems_that_fit(piece, base)
         effects = []
         for effect in piece["effects"]:
+            if effect["label"] in fixed["effects"]:
+                continue
             donor = donors.get((index, effect["key"]))
             candidates = [card for card, _effect in find_donors(piece, base, effect["key"], cards, ())]
             need = _effect_need(piece, base, effect, donor, candidates, wearable, protected)
@@ -183,17 +198,25 @@ def build_advice(
             goal = f"you have {_goal(piece, base)}: {count}"
             advise(card, "wear", "Wear", f"Until {goal}" if _wear_tier(card) == HAVE else f"Wear it until {goal}", parts=_wanted_parts(piece, card))
             interim.append({"status": TIER_STATUS[_wear_tier(card)], "cardId": card["id"], "note": f"Wear it until {goal}"})
-        runes = [supplies.rune(rune, base) for rune in piece["runes"]]
+        runes = [supplies.rune(rune, base) for rune in piece["runes"] if rune["name"] not in fixed["runes"]]
         for need in runes:
             if card := need.pop("card", None):
                 advise(card, "part", "Keep", f"For your {slot_name.lower()}")
         shown.append(
             {
                 "name": piece.get("name") or f"Any {slot_name.lower()}",
+                "slot": slot_name,
+                "rarity": piece["rarity"],
+                **_facts_of(piece.get("catalogueId"), facts),
                 "base": _base_need(piece, base, sources),
                 "effects": effects,
-                "gems": [supplies.gem_in_item(gem, base) for gem in piece["gems"]],
-                "runes": runes,
+                "effectsNote": fixed["effectsNote"],
+                "gems": [supplies.gem_in_item(gem, base) or gem for gem in gems],
+                "gemSlots": _gem_slots(piece, base),
+                "gemsNote": no_slot,
+                "makeRoom": make_room,
+                "runes": [{**rune, **_facts_of(rune["id"], facts)} for rune in runes],
+                "runesNote": fixed["runesNote"],
                 "better": [card["id"] for card in better_items[:3]] if is_owned else [],
                 "wear": interim,
             }
@@ -202,8 +225,8 @@ def build_advice(
     wanted = wearable | protected.keys() | verdicts.keys()
     for piece, needs in zip(pieces, shown):
         slot_name = SLOT_NAMES[piece["slot"]].lower()
-        for position, gem in enumerate(piece["gems"]):
-            if needs["gems"][position]:
+        for position, gem in enumerate(needs["gems"]):
+            if "status" in gem:
                 continue
             need = needs["gems"][position] = supplies.gem(gem, wanted)
             if loose := need.pop("loose", None):
@@ -215,6 +238,7 @@ def build_advice(
                     if card["id"] in protected:
                         need["note"] = _kept_for(card, protected[card["id"]])
                         keep(card)
+        needs["gems"] = [{**gem, **_facts_of(gem["id"], facts)} for gem in needs["gems"]]
         parts = [needs["base"], *needs["effects"], *needs["gems"], *needs["runes"]]
         needs["done"], needs["total"] = sum(part["status"] == "done" for part in parts), len(parts)
     return {
@@ -251,6 +275,65 @@ def _ids(bases: list[dict[str, Any] | None], better: list[list[dict[str, Any]]])
 def _asks_for_something(piece: dict[str, Any]) -> bool:
     """Any helmet of any rarity is no wish, so it is not progress either."""
     return bool(piece.get("catalogueId") or piece["rarity"] != "any" or piece["effects"] or piece["gems"] or piece["runes"])
+
+
+def _facts_of(part_id: str | None, facts: dict[str, dict[str, str | None]] | None) -> dict[str, str | None]:
+    return (facts or {}).get(part_id or "", {"image": None, "does": ""})
+
+
+def _listed(names: list[str]) -> str:
+    return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
+
+
+def _gem_slots(piece: dict[str, Any], base: dict[str, Any] | None) -> int | None:
+    """None when nobody knows it yet: the item of the build is not in the save."""
+    if base and has_rarity(piece, base):
+        return max(base["gemSlots"], len(base["gems"]))
+    return LEGENDARY_GEM_SLOTS if piece["rarity"] == "legendary" else None
+
+
+def _gems_that_fit(piece: dict[str, Any], base: dict[str, Any] | None) -> tuple[list[dict[str, str]], str, str]:
+    """The gems for the slots of the item, what has no slot, and which gem has to make room."""
+    others_in_item = Counter(base["gems"]) if base else Counter()
+    in_item, to_add = [], []
+    for gem in piece["gems"]:
+        is_in_item = others_in_item[gem["name"]] > 0
+        others_in_item[gem["name"]] -= is_in_item
+        (in_item if is_in_item else to_add).append(gem)
+    wanted = in_item + to_add
+    slots = _gem_slots(piece, base)
+    if slots is None:
+        return wanted, "", ""
+    fitting, left = wanted[:slots], [gem["name"] for gem in wanted[slots:]]
+    no_slot = f"No slot {'left ' if slots else ''}for {_listed(left)}." if left else ""
+    too_many = len(fitting) - len(in_item) - (slots - len(base["gems"])) if _is_owned(piece, base) else 0
+    return fitting, no_slot, _make_room(base, list(others_in_item.elements())[:too_many]) if too_many > 0 else ""
+
+
+def _make_room(base: dict[str, Any], names: list[str]) -> str:
+    now = f"{_listed(names)} {'is in the slot' if len(names) == 1 else 'are in the slots'} now."
+    if base["rarity"] == "common":
+        return f"{now} Eleanor can take {'it' if len(names) == 1 else 'them'} out, and you keep both."
+    return f"{now} At Eleanor choose Destroy, never Extract. Extract destroys the item."
+
+
+def _fixed_parts(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str, Any]:
+    """A legendary has its own enchantments and runes. What else the build names for it cannot be done, so it is no need."""
+    effects, runes = [effect["label"] for effect in piece["effects"]], [rune["name"] for rune in piece["runes"]]
+    if target_rarity(piece, base) != "legendary":
+        return {"effects": [], "effectsNote": "", "runes": [], "runesNote": ""}
+    if base is None or not has_rarity(piece, base):
+        note = "They come with the item, so there is nothing to add."
+        return {"effects": effects, "effectsNote": note if effects else "", "runes": runes, "runesNote": note if runes else ""}
+    effects = [effect["label"] for effect in piece["effects"] if all(effect["key"] != found["key"] for found in base["effects"])]
+    runes = [name for name in runes if name not in base["runes"]]
+    has = f"It has {_listed(base['runes'])}. " if base["runes"] else ""
+    return {
+        "effects": effects,
+        "effectsNote": f"A legendary keeps its own enchantments, so it cannot get {_listed(effects)}." if effects else "",
+        "runes": runes,
+        "runesNote": f"{has}A legendary keeps its own runes, so it cannot get {_listed(runes)}." if runes else "",
+    }
 
 
 class _Supplies:
@@ -458,9 +541,7 @@ def _base_need(piece: dict[str, Any], base: dict[str, Any] | None, sources: Item
         return {"status": TIER_STATUS[tier(base)], "cardId": base["id"], "note": _rarity_problem(piece, base)}
     if problem := _rarity_problem(piece, base):
         return {"status": "have", "cardId": base["id"], "note": f"{problem} {source}"}
-    missing_slots = len(piece["gems"]) - base["gemSlots"]
-    note = f"The build uses {len(piece['gems'])} gems, but this copy has {base['gemSlots']} gem slot{'' if base['gemSlots'] == 1 else 's'}." if missing_slots > 0 else ""
-    return {"status": "done", "cardId": base["id"], "note": note}
+    return {"status": "done", "cardId": base["id"], "note": ""}
 
 
 def _effect_need(

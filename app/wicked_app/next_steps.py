@@ -31,16 +31,17 @@ def next_steps(
     for piece, needs in zip(pieces, shown):
         base = by_id.get(needs["base"]["cardId"])
         is_owned = needs["base"]["status"] == "done"
-        has_room = is_owned and base["gemSlots"] > len(base["gems"])
         found += [((step.order, False), step, needs["name"], "wear") for step in _base_steps(piece, needs["base"], base, sources)]
         for needs_of_kind, steps_of, is_ready, mark in (
             (needs["effects"], _effect_steps, is_owned, "donor"),
-            (needs["gems"], _gem_steps, has_room, "part"),
+            (needs["gems"], _gem_steps, is_owned, "part"),
             (needs["runes"], _rune_steps, is_owned, "part"),
         ):
             for need in needs_of_kind:
                 for step in steps_of(need, by_id.get(need.get("cardId")), sources):
-                    if is_ready or step.order != GEM:  # without the item or a free slot, the gem has no place to go
+                    if is_ready or step.order != GEM:  # without the item, the gem has no place to go
+                        if needs_of_kind is needs["gems"] and step.order == GEM and needs["makeRoom"]:
+                            step = step._replace(where=f"{step.where} {needs['makeRoom']}")
                         is_inside = mark == "part" and step.card is not None and step.card["name"] != need["name"]
                         found.append(((step.order, not is_ready), step, needs["name"], "gem" if is_inside else mark))
     found += [((step.order, True), step, "", "part") for trait in traits for step in _unlock_steps(trait)]

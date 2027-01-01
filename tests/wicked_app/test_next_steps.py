@@ -88,6 +88,14 @@ def test_a_gem_has_no_step_without_a_place_for_it():
     assert [step[0] for step in _steps([_crest(gems=[RUBY])], [ruby, _card("crest", place="equipped", gemSlots=1)])] == ["Put in"]
 
 
+def test_a_gem_for_a_full_slot_says_what_has_to_come_out():
+    worn = _card("crest", place="equipped", gemSlots=1, gems=["opal"])
+
+    [step] = _steps([_crest(gems=[RUBY])], [_card("ruby", slot=None, gear=False), worn])
+
+    assert step == ("Put in", "ruby", "You have it. Eleanor puts it in. opal is in the slot now. At Eleanor choose Destroy, never Extract. Extract destroys the item.")
+
+
 def test_the_wrong_rarity_is_no_step():
     advice = _advice([_crest(rarity="legendary")], [_card("crest", place="shop")], {CREST: [{**SHOP, "rarities": 1}]})
 
