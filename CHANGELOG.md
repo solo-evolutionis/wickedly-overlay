@@ -21,7 +21,7 @@
 ### Better
 
 - Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
-- In a shop and in the inventory, **F7** and **F8** open at the right, so they do not cover your bag. In a chest there is no room for them, so they stay closed. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
+- In a shop and in the inventory, **F7** and **F8** open at the right, so they do not cover your bag. In a chest there is no room for them, so they stay closed. In a shop, all lists make room while you compare an item. What you open with a key takes the place of the shop list, and the shop list returns when you close it.
 - A pickup is one line per item with its name and answer, for 5 seconds. Before, it was a full card.
 - **F7** and **F8** close by themselves after 30 seconds, but not in a shop or in the inventory.
 - The window works from 420 pixels wide. Item names stay whole, and no page scrolls sideways. Below 1250 pixels, an item opens as a panel at the right, next to the list.

@@ -21,6 +21,8 @@ from .places import CARD, Area, Place
 SHAPE = (2000, 1125)
 BAG_TAB = (95, 120, 545, 160)
 BUTTONS = (90, 1036, 720, 1080)
+COMPARE_TITLE = (1535, 194, 1715, 228)  # of the item that you wear, when the player compares an item in a shop
+TEXTS = (BAG_TAB, BUTTONS, COMPARE_TITLE)
 READ_ZOOM = 1.5
 SLOT = (80, 83)
 SLOT_STEP = (89.6, 97.8)
@@ -106,16 +108,29 @@ def part_of_screen(game: Area, part: Area) -> Area | None:
     return round(left + part[0] * scale), round(top + part[1] * scale), round(left + part[2] * scale), round(top + part[3] * scale)
 
 
-def text_picture(bag_tab: Image.Image, buttons: Image.Image) -> Image.Image:
-    """Both texts in one picture, because reading one picture is faster than two."""
+def text_picture(pictures: Iterable[Image.Image]) -> Image.Image:
+    """The pictures of all TEXTS in one, because reading one picture is faster than three."""
     parts = [
         picture.resize((round((area[2] - area[0]) * READ_ZOOM), round((area[3] - area[1]) * READ_ZOOM)), Image.Resampling.BICUBIC)
-        for picture, area in ((bag_tab, BAG_TAB), (buttons, BUTTONS))
+        for picture, area in zip(pictures, TEXTS)
     ]
     joined = Image.new("RGB", (max(part.width for part in parts), sum(part.height for part in parts)))
-    joined.paste(parts[0], (0, 0))
-    joined.paste(parts[1], (0, parts[0].height))
+    top = 0
+    for part in parts:
+        joined.paste(part, (0, top))
+        top += part.height
     return joined
+
+
+def _text_top(text: Area) -> float:
+    """Where this text starts in the text picture."""
+    return sum((area[3] - area[1]) * READ_ZOOM for area in TEXTS[: TEXTS.index(text)])
+
+
+def is_comparing(lines: Iterable[Line]) -> bool:
+    """If the game shows the item that you wear next to the other one. It stands where the lists are."""
+    words = [text.casefold() for text, _left, top, _height in lines if top >= _text_top(COMPARE_TITLE)]
+    return bool(get_close_matches("equipped", words, 1, SAME_BUTTON))
 
 
 def read_layout(lines: Iterable[Line], open_layout: ScreenLayout | None = None) -> tuple[ScreenLayout | None, str | None]:
@@ -123,8 +138,8 @@ def read_layout(lines: Iterable[Line], open_layout: ScreenLayout | None = None) 
 
     An empty slot can have no button. Then the screen that was open is still open.
     """
-    border = (BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM
-    lines = [(text.casefold(), top) for text, _left, top, _height in lines]
+    border, end = _text_top(BUTTONS), _text_top(COMPARE_TITLE)
+    lines = [(text.casefold(), top) for text, _left, top, _height in lines if top < end]
     buttons = re.findall(r"[a-z]+", " ".join(text for text, top in lines if top >= border))
     tab = re.sub(r"[^a-z]", "", "".join(text for text, top in lines if top < border).replace("0", "o"))
     if len(tab) < LEAST_TAB:

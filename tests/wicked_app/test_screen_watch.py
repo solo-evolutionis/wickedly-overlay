@@ -17,6 +17,7 @@ IN_UNKNOWN_TAB = [("CONSUMABLES", 0, 10, 20), ("PURCHASE CLOSE BUYBACK", 0, BOTT
 IN_BUYBACK = [("EQUIPMENT", 0, 10, 20), ("PURCHASE CLOSE STOCK", 0, BOTTOM, 20)]
 IN_BAG = [("EQUIPMENT", 0, 10, 20), ("EQUIP UNEQUIP CLOSE DISCARD", 0, BOTTOM, 20)]
 IN_CHEST = [("EQUIPMENT", 0, 10, 20), ("TRANSFER CLOSE DEPOSIT SIMILAR", 0, BOTTOM, 20)]
+SHOP_AREA_SIZE = (SHOP.area()[2] - SHOP.area()[0], SHOP.area()[3] - SHOP.area()[1])
 HAT = {"key": "hat", "merchant": "Anna", "place": "shop", "image": "hat.png"}
 CAP = {"key": "cap", "merchant": "Anna", "place": "shop", "image": "cap.png"}
 AXE = {"key": "axe", "place": "bag", "image": "axe.png"}
@@ -139,6 +140,23 @@ def test_what_a_key_opened_takes_the_place_of_the_list_until_it_closes(game):
         game.owners.close("asked")
         game.look()
         assert len(game.shown) == 2
+    assert len(game.drawn) == 1
+
+
+def test_the_lists_give_way_while_you_compare_an_item(game):
+    game.items = {0: [HAT]}
+    game.look()
+    assert len(game.shown) == 2  # the list and the marks
+
+    _read_other_text(game, [*IN_SHOP, ("EQUIPPED", 21, BOTTOM + 60, 30)], "#808080")
+    game.look()
+    assert list(game.shown.values()) == [(SHOP_AREA_SIZE, *SHOP.area()[:2])]
+    assert game.owners.place_now(LISTS) is None
+
+    _read_other_text(game, IN_SHOP, "#202020")
+    game.look()
+    assert len(game.shown) == 2
+    assert game.owners.place_now(LISTS) == CARD
     assert len(game.drawn) == 1
 
 

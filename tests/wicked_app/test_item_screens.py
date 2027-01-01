@@ -10,6 +10,7 @@ from app.wicked_app.item_screens import (
     BAG,
     BAG_TAB,
     BUTTONS,
+    COMPARE_TITLE,
     BUYBACK,
     CANVAS_SIZE,
     CHEST,
@@ -27,6 +28,7 @@ from app.wicked_app.item_screens import (
     part_of_screen,
     read_layout,
     sure_marks,
+    is_comparing,
     text_picture,
 )
 from app.wicked_app.places import CARD, place_on_screen
@@ -209,6 +211,7 @@ def test_more_items_than_the_save_has_get_no_mark():
 
 
 BOTTOM = round((BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM) + 20
+COMPARE = round((BAG_TAB[3] - BAG_TAB[1] + BUTTONS[3] - BUTTONS[1]) * READ_ZOOM) + 10
 
 
 @pytest.mark.parametrize(
@@ -244,12 +247,23 @@ def test_an_empty_slot_does_not_close_the_screen(tab, buttons, expected):
     assert read_layout([(tab, 0, 10, 20), (buttons, 0, BOTTOM, 20)], INVENTORY) == expected
 
 
-def test_both_texts_are_in_one_picture():
-    tab, buttons = (Image.new("RGB", ((area[2] - area[0]) * 2, (area[3] - area[1]) * 2), colour) for area, colour in ((BAG_TAB, "#ff0000"), (BUTTONS, "#0000ff")))
-    picture = text_picture(tab, buttons)
+def test_all_texts_are_in_one_picture():
+    pictures = (Image.new("RGB", ((area[2] - area[0]) * 2, (area[3] - area[1]) * 2), colour) for area, colour in ((BAG_TAB, "#ff0000"), (BUTTONS, "#0000ff"), (COMPARE_TITLE, "#00ff00")))
+    picture = text_picture(pictures)
 
     assert picture.getpixel((5, 5)) == (255, 0, 0)
     assert picture.getpixel((5, BOTTOM)) == (0, 0, 255)
+    assert picture.getpixel((5, COMPARE)) == (0, 255, 0)
+
+
+@pytest.mark.parametrize(("line", "expected"), [(("EQUIPPED", 21, 0), True), (("EQUlPPED", 21, 0), True), (("UPGRADE", 21, 0), False)])
+def test_the_title_of_the_second_panel_says_that_you_compare(line, expected):
+    text, left, top = line
+    lines = [("EQUIPMENT", 0, 10, 20), ("SELL CLOSE BUYBACK", 0, BOTTOM, 20), (text, left, COMPARE + top, 20)]
+
+    assert is_comparing(lines) == expected
+    assert read_layout(lines) == (SHOP, "equipment")
+    assert is_comparing([("REPAIR EQUIPPED", 0, BOTTOM, 20), ("EQUIPPED", 0, BOTTOM, 20)]) is False
 
 
 def test_the_places_follow_the_size_of_the_game():

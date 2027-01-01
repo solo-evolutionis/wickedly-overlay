@@ -16,7 +16,6 @@ from .highlights import mark_over_game
 from .item_card import ScreenReader
 from .item_screens import (
     BAG,
-    BAG_TAB,
     BUTTONS,
     PANEL_SIZE,
     READ_ZOOM,
@@ -24,9 +23,11 @@ from .item_screens import (
     SOLD,
     STASH,
     STOCK,
+    TEXTS,
     ItemGrid,
     ScreenLayout,
     SeenGrid,
+    is_comparing,
     part_of_screen,
     read_layout,
     sure_marks,
@@ -42,7 +43,7 @@ LOOK_SECONDS_AT_LINES = 0.1  # the player goes to the next item faster than the 
 LOOKS_PER_GRID = 4  # the items change less often than the screen closes
 SECONDS_AFTER_ERROR = 10.0
 SAME_PLACE = 12  # the world moves a little behind the items
-TEXT_PARTS = (63, 9)  # about one letter each
+TEXT_PARTS = (63, 12)  # about one letter each
 PANEL_TEXT = (16, 421)  # from the left of the panel; the marks at the lines are outside it
 PANEL_PARTS = (41, 68)  # about one letter each
 MARK_LEFT, MARK_RIGHT = -12, 439
@@ -80,7 +81,7 @@ class ScreenWatch:
         self._cards: tuple[list[dict[str, Any]], dict[str, dict[str, Any]]] = ([], {})
         self._content = ""  # the cards as text, to see a change
         self._are_cards_old = True
-        self._text: tuple[Image.Image, tuple[ScreenLayout | None, str | None]] | None = None
+        self._text: tuple[Image.Image, tuple[ScreenLayout | None, str | None, bool]] | None = None
         self._seen: tuple[str, Image.Image] | None = None
         self._first_columns: list[Image.Image] = []
         self._panel: Image.Image | None = None
@@ -92,6 +93,7 @@ class ScreenWatch:
         self._shown_marks: Any = None
         self._lines_window: Any = None
         self._is_list_shown = False
+        self._is_comparing = False
         self.is_on = is_on
         self.error = ""
 
@@ -152,10 +154,10 @@ class ScreenWatch:
         game = overlay.window_rect(overlay.find_game())
         if part_of_screen(game, BUTTONS) is None:
             return False
-        layout, bag_tab = self._read_layout(overlay, game)
+        layout, bag_tab, self._is_comparing = self._read_layout(overlay, game)
         if layout is None:
             return False
-        self._owners.set_lists_place(layout.lists_at)
+        self._owners.set_lists_place(None if self._is_comparing else layout.lists_at)
         if not self.is_on:
             self.hide()
             return True
@@ -180,13 +182,15 @@ class ScreenWatch:
         self._are_cards_old = True
         self._hide_windows()
 
-    def _read_layout(self, overlay: Any, game: Area) -> tuple[ScreenLayout | None, str | None]:
+    def _read_layout(self, overlay: Any, game: Area) -> tuple[ScreenLayout | None, str | None, bool]:
         """Reading text costs most, so the same picture is read once. What was not clear is read again."""
-        picture = text_picture(*(overlay.copy_screen(part_of_screen(game, part)) for part in (BAG_TAB, BUTTONS)))
+        picture = text_picture(overlay.copy_screen(part_of_screen(game, part)) for part in TEXTS)
         if self._text and _is_same(self._text[0], picture, (0, 0, *picture.size), TEXT_PARTS):
             return self._text[1]
-        found = read_layout(self._reader.read(picture), self._layout)
-        self._text = (picture, found) if all(found) else None
+        lines = self._reader.read(picture)
+        layout, bag_tab = read_layout(lines, self._layout)
+        found = layout, bag_tab, is_comparing(lines)
+        self._text = (picture, found) if layout and bag_tab else None
         return found
 
     def _have_items_moved(self, overlay: Any, game: Area, layout: ScreenLayout) -> bool:
@@ -300,14 +304,17 @@ class ScreenWatch:
         self._list_window = self._list_window or overlay.OverlayWindow()
         self._list_window.prepare(picture, *place_on_screen(CARD, game, picture.size))
 
+    def _is_list_in_the_way(self) -> bool:
+        return self._is_comparing or self._owners.is_taken(CARD)
+
     def _give_way(self) -> None:
-        if self._is_list_shown and self._owners.is_taken(CARD):
+        if self._is_list_shown and self._is_list_in_the_way():
             self._list_window.hide()
             self._is_list_shown = False
 
     def _show_list_when_free(self) -> None:
         self._give_way()
-        if self._list_window and not self._is_list_shown and not self._owners.is_taken(CARD):
+        if self._list_window and not self._is_list_shown and not self._is_list_in_the_way():
             self._list_window.show_again()
             self._is_list_shown = True
 
