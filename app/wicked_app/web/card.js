@@ -1,4 +1,4 @@
-import { el, plural } from "./dom.js";
+import { el, isNarrow, plural } from "./dom.js";
 import { isNew, store } from "./store.js";
 
 export const HAVE = new Set(["equipped", "bag", "stash", "quest"]);
@@ -79,6 +79,9 @@ export function verdict(card) {
 
 const newTag = (card) => isNew(card) && el("span", { class: "new-tag" }, "New");
 
+const QUIET_WORDS = new Set(["Wait", "Not yet", "Skip", "Low roll", "Fair roll", "Roll not known"]);
+const loudness = (word) => (QUIET_WORDS.has(word) ? "is-quiet" : "");
+
 export function itemRow(card, onselect, title = null) {
   const [word, detail] = verdict(card);
   return el(
@@ -93,7 +96,7 @@ export function itemRow(card, onselect, title = null) {
       card.effects.map((effect) => el("span", { class: effect.bad ? "item-effect is-bad" : "item-effect" }, effect.text)),
       card.place === "trade" && !card.affordable ? el("span", { class: "item-kind" }, missingText(card)) : null,
     ),
-    word || detail ? el("span", { class: "verdict" }, word, detail && el("small", {}, detail)) : null,
+    word || detail ? el("span", { class: `verdict ${loudness(word)}` }, word, detail && el("small", {}, detail)) : null,
   );
 }
 
@@ -103,7 +106,7 @@ export function itemTile(card, onselect) {
     { type: "button", class: `item-tile rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
     slot(card, "slot-tile"),
     el("span", { class: "item-name" }, card.name, newTag(card)),
-    adviceFor(card) && el("strong", {}, adviceFor(card).word),
+    adviceFor(card) && el("strong", { class: loudness(adviceFor(card).word) }, adviceFor(card).word),
   );
 }
 
@@ -165,7 +168,7 @@ export function itemPanel(card, extra = null) {
       el(
         "div",
         { class: "call" },
-        advice && el("strong", { class: "advice" }, `${advice.word}. ${advice.detail}`),
+        advice && el("strong", { class: loudness(advice.word) || "advice" }, `${advice.word}. ${advice.detail}`),
         advice?.word === "Donor" && el("span", {}, "Moving the enchantment destroys this item."),
         el("strong", {}, placeLine(card)),
         card.place === "trade" && el("span", {}, `Costs ${priceText(card)}. ${missingText(card)}.`),
@@ -181,22 +184,27 @@ export function itemPanel(card, extra = null) {
 export function panelHost() {
   const host = el("aside", { class: "panel", "aria-label": "Selected item" });
   let opener = null;
+  const release = () => document.querySelectorAll("[data-card][aria-pressed]").forEach((button) => button.removeAttribute("aria-pressed"));
   const close = () => {
     host.classList.remove("is-open");
+    if (isNarrow()) release();
     opener?.focus();
   };
   host.addEventListener("keydown", (event) => event.key === "Escape" && close());
   const show = (content, source = null) => {
     host.replaceChildren(el("button", { type: "button", class: "button panel-close", onclick: close }, "Close"), content);
     host.scrollTop = 0;
-    for (const old of document.querySelectorAll("[data-card][aria-pressed]")) old.removeAttribute("aria-pressed");
+    release();
+    host.classList.toggle("is-open", Boolean(source));
     if (!source) return;
     opener = source;
     source.setAttribute("aria-pressed", "true");
-    host.classList.add("is-open");
-    if (matchMedia("(max-width: 1099px)").matches) host.firstChild.focus();
+    if (isNarrow()) host.firstChild.focus();
   };
-  const clear = () => host.replaceChildren(el("p", { class: "panel-hint" }, "Select an item to see it here."));
+  const clear = () => {
+    host.classList.remove("is-open");
+    host.replaceChildren(el("p", { class: "panel-hint" }, "Select an item to see it here."));
+  };
   clear();
   return { host, clear, close, show, showCard: (card, source = null) => show(itemPanel(card), source) };
 }

@@ -1,5 +1,5 @@
 import { slot } from "../card.js";
-import { el, emptyState, picker, searchBox } from "../dom.js";
+import { el, emptyState, picker, plural, searchBox } from "../dom.js";
 import { loadLookup, post, store } from "../store.js";
 
 const SLOTS = [
@@ -17,7 +17,7 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
   const lookup = await loadLookup();
   if (!work.isConnected) return;
 
-  const name = el("input", { type: "text", maxLength: 80, value: draft.name, required: true, oninput: () => { draft.name = name.value; } });
+  const name = el("input", { type: "text", maxLength: 80, value: draft.name, required: true, oninput: () => { draft.name = name.value; error.textContent = ""; } });
   const list = el("div", {});
   const traits = el("section", { class: "piece" });
   const allTraits = store.builds.classes.flatMap((entry) => entry.traits.map(({ id, name: traitName }) => ({ id, name: traitName, detail: entry.name, part: { id, name: traitName } })));
@@ -132,8 +132,7 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
     list,
     add,
     allTraits.length ? traits : null,
-    error,
-    el("div", { class: "actions" }, save, el("button", { type: "button", class: "link", onclick: oncancel }, "Cancel")),
+    el("div", { class: "save-bar" }, error, el("div", { class: "actions" }, save, el("button", { type: "button", class: "link", onclick: oncancel }, "Cancel"))),
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -150,19 +149,34 @@ export async function showEditor(work, panel, build, { onsave, oncancel }) {
       save.disabled = false;
     }
   });
-  const fill = (found) => {
+  const summary = el("div", { role: "status" });
+  const fill = (found, notes) => {
     Object.assign(draft, found);
     name.value = draft.name;
+    error.textContent = "";
     draw();
+    summary.replaceChildren(importSummary(draft, notes));
+    summary.scrollIntoView({ block: "center" });
   };
-  work.replaceChildren(el("h1", {}, build?.id ? "Change build" : "New build"), ...(build?.id ? [] : [linkForm(fill)]), form);
+  work.replaceChildren(el("h1", {}, build?.id ? "Change build" : "New build"), summary, ...(build?.id ? [] : [linkForm(fill)]), form);
   draw();
+}
+
+function importSummary({ pieces, traits }, notes) {
+  const count = (key) => pieces.reduce((sum, piece) => sum + piece[key].length, 0);
+  const found = [plural(pieces.length, "item"), plural(count("effects"), "enchantment"), plural(count("gems"), "gem"), plural(count("runes"), "rune"), plural(traits.length, "trait")];
+  return el(
+    "div",
+    { class: "call editor import-summary" },
+    el("strong", {}, `Found ${new Intl.ListFormat("en-GB").format(found)}. Check them, then save.`),
+    notes.length ? [el("h2", {}, "Left out or not checked"), el("ul", {}, notes.map((note) => el("li", {}, note)))] : el("span", {}, "Everything in the link was recognised."),
+  );
 }
 
 function linkForm(onfill) {
   const link = el("input", { type: "text", autocomplete: "off", spellcheck: "false", required: true });
   const read = el("button", { class: "button", type: "submit" }, "Fill in the build");
-  const result = el("div", { role: "status" });
+  const error = el("p", { class: "form-error", role: "alert" });
   const form = el(
     "form",
     { class: "editor link-form", novalidate: "" },
@@ -175,17 +189,17 @@ function linkForm(onfill) {
     ),
     el("label", { class: "field" }, el("span", {}, "Paste a No Muffins planner link"), link),
     read,
-    result,
+    error,
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     read.disabled = true;
+    error.textContent = "";
     try {
       const { build, notes } = await post("/api/builds/planner-link", { link: link.value });
-      onfill(build);
-      result.replaceChildren(el("p", {}, "The build is filled in. Check it, then save."), ...notes.map((note) => el("p", { class: "group-note" }, note)));
+      onfill(build, notes);
     } catch (problem) {
-      result.replaceChildren(el("p", { class: "form-error" }, problem.message));
+      error.textContent = problem.message;
     }
     read.disabled = false;
   });

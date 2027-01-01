@@ -11,6 +11,9 @@ export function el(tag, properties = {}, ...children) {
   return node;
 }
 
+// The same width as in styles.css. Below it, an open item is a panel over the right side of the page.
+export const isNarrow = () => matchMedia("(max-width: 1249px)").matches;
+
 export const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
 export function emptyState(title, detail, action = null) {
