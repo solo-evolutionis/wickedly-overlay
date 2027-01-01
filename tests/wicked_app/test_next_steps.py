@@ -56,6 +56,17 @@ def test_a_trade_says_what_is_missing_and_where_that_is():
     assert _steps([_crest()], [tooth], rows) == [("Trade", "crest", "Finley trades it for 1 Tooth. You have 1. Your save does not show this trade yet.")]
 
 
+def test_a_trade_says_where_the_merchant_is():
+    place = "Last save: Finley is in the Black Trench."
+    tooth = _card("tooth", slot=None, gear=False)
+    advice = build_advice({"pieces": [_crest()]}, [tooth], [], None, ItemSources({CREST: [TRADE]}, [tooth], {"Finley": place}))
+    for_trade = _card("crest", place="trade", affordable=True, merchant="Finley", merchantPlace=place, price=[{"name": "Tooth", "count": 1, "held": 1}])
+
+    assert advice["steps"][0]["where"] == f"Finley trades it for 1 Tooth. You have 1. {place} Your save does not show this trade yet."
+    assert advice["pieces"][0]["base"]["note"] == f"Finley trades it for 1 Tooth. You have 1. {place}"
+    assert _steps([_crest()], [for_trade]) == [("Trade", "crest", f"Finley trades it for 1 Tooth. You have 1. {place}")]
+
+
 def test_what_you_can_do_now_comes_first_and_there_are_three_steps():
     pieces = [_crest(), _piece("gloves", catalogueId="item:mitts", name="mitts", rarity="any"), _piece("ring", catalogueId="item:band", name="band", rarity="any")]
     cards = [_card("mitts", slot="gloves", place="shop"), _card("other", place="shop")]

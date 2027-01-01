@@ -126,7 +126,7 @@ def card_steps(card: dict[str, Any], why: str = "") -> Iterator[Step]:
         yield Step(BUY, "Buy back", card["name"], f"You sold it.{why}", card)
     elif place == "trade":
         order = PAID_TRADE if tier(card) == NOW else UNPAID_TRADE
-        yield Step(order, "Trade", card["name"], trade_line(merchant, card["price"]) + why, card)
+        yield Step(order, "Trade", card["name"], trade_line(merchant, card["price"], card.get("merchantPlace")) + why, card)
     elif place == "reward" and (activity := card.get("activity")):
         area = f" in {activity['area']}" if activity["area"] else ""
         yield Step(KNOWN_STOCK, "Earn", card["name"], f"Reward for the {activity['kind']} {activity['name']}{area}.{why}", card)

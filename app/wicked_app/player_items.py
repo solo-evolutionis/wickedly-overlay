@@ -17,6 +17,7 @@ from .database import (
     show_numbers_as_x,
 )
 from .equipment import slot_of
+from .finley import FINLEY, FINLEY_PLACE
 from .game_rules import REQUIRED_LEVEL, asset_guid, value_at_level
 from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
@@ -53,12 +54,14 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
             copies[item["catalogue_id"]] += 1
     first_seen = first_seen_times(connection)
     level_curve, hero_level = known_value(connection, REQUIRED_LEVEL), known_value(connection, HERO_LEVEL)
+    finley = known_value(connection, FINLEY_PLACE) or ""
     cards = []
     for item in items:
         card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities, gem_effects)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
+        card["merchantPlace"] = finley if card["merchant"] == FINLEY else ""
         card.update(required_level(card["slot"], item["raw_fields"].get("creationLevel"), level_curve, hero_level))
         if card["place"] == "trade":
             card["price"] = [{**cost, "held": held[cost["id"]]} for cost in card["price"]]

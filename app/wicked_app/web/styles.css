@@ -395,10 +395,11 @@ button.part-line:is(:hover, [aria-pressed="true"]) { background: var(--raised-ho
 .list-keys .is-open { color: var(--gold); }
 .list-keys .is-open kbd { border-color: var(--gold); color: var(--gold); }
 .build-list h1 { font-size: 1.4rem; }
-.build-list section { margin-top: 0.6rem; }
+.build-list section { margin-top: 0.35rem; }
 .build-list li { font-size: 0.95rem; line-height: 1.3; }
 .build-list li + li { margin-top: 0.3rem; }
-.build-item, .build-list .offer-quiet { margin-top: 0.5rem; }
+.build-item, .build-list .offer-quiet { margin-top: 0.3rem; }
+.build-list .list-keys { margin-top: 0.4rem; padding-top: 0.4rem; }
 .build-item .offer { padding: 0.15rem 0; }
 .build-item h3 { flex: 1; min-width: 0; font-size: 1.05rem; }
 .build-item li + li { margin-top: 0.2rem; }

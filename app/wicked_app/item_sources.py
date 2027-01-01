@@ -154,10 +154,11 @@ def _random_loot(rules: GameRules, ids: dict[int, dict[str, Any]]) -> Iterator[t
 class ItemSources:
     """The sources of every item, next to what the player has and how far the shops are."""
 
-    def __init__(self, rows: dict[str, list[dict[str, Any]]] | None = None, cards: Iterable[dict[str, Any]] = ()) -> None:
+    def __init__(self, rows: dict[str, list[dict[str, Any]]] | None = None, cards: Iterable[dict[str, Any]] = (), merchant_places: dict[str, str] | None = None) -> None:
         self._rows = rows or {}
         self._held: Counter[str] = Counter()
         self.shop_levels: dict[str, int] = {}
+        self.merchant_places = merchant_places or {}
         for card in cards:
             if tier(card) == HAVE:
                 self._held[card["catalogueId"]] += card["quantity"]
@@ -176,7 +177,7 @@ class ItemSources:
         if row is None:
             return NOT_KNOWN if self._rows else NOT_READ_YET
         if row["kind"] == TRADE:
-            return trade_line(row["place"], row["price"])
+            return trade_line(row["place"], row["price"], self.merchant_places.get(row["place"]))
         if row["kind"] == WEAPON:
             return f"Comes with {_some([other['place'] for other in self._rows[item_id] if other['kind'] == WEAPON])}."
         if row["kind"] == LOOT:
@@ -198,10 +199,10 @@ def can_pay(price: Iterable[dict[str, Any]]) -> bool:
     return all(cost["held"] >= cost["count"] for cost in price)
 
 
-def trade_line(merchant: str, price: list[dict[str, Any]]) -> str:
+def trade_line(merchant: str, price: list[dict[str, Any]], place: str | None = None) -> str:
     costs = " and ".join(f"{cost['count']} {cost['name']}" for cost in price)
     held = str(price[0]["held"]) if len(price) == 1 else " and ".join(f"{cost['held']} {cost['name']}" for cost in price)
-    return f"{merchant} trades it for {costs}. You have {held}."
+    return " ".join(filter(None, (f"{merchant} trades it for {costs}. You have {held}.", place)))
 
 
 def _rank(row: dict[str, Any]) -> tuple[Any, ...]:
