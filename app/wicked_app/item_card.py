@@ -68,7 +68,7 @@ def _plain(text: str) -> str:
 
 
 def _without_numbers(text: str) -> str:
-    return " ".join(re.sub(r"\d+", " ", text).split())
+    return " ".join(re.sub(r"\d+|\bx\b", " ", text).split())  # the app writes X for a number that it does not know
 
 
 def _name_in(line: str, names: Iterable[str]) -> str | None:
@@ -83,6 +83,8 @@ class ScreenReader:
 
     def __init__(self) -> None:
         self._process: subprocess.Popen[str] | None = None
+        self._one_at_a_time = threading.Lock()
+        self._is_closed = False
 
     def start(self) -> None:
         if self._process and self._process.poll() is None:
@@ -98,9 +100,15 @@ class ScreenReader:
         )
 
     def read(self, picture: Any) -> list[Line]:
-        self.start()
         content = io.BytesIO()
         picture.convert("RGB").save(content, "JPEG", quality=90)
+        with self._one_at_a_time:
+            return self._read(content)
+
+    def _read(self, content: io.BytesIO) -> list[Line]:
+        if self._is_closed:
+            return []
+        self.start()
         watchdog = threading.Timer(READ_TIMEOUT_SECONDS, self._process.kill)
         watchdog.start()
         try:
@@ -114,18 +122,20 @@ class ScreenReader:
         return [tuple(line) for line in json.loads(answer)]
 
     def close(self) -> None:
+        self._is_closed = True
         if self._process:
             self._process.kill()
 
 
 class ItemCard:
-    """F8 opens the card of the item that the game shows, and the card follows you to the next item. F8 again closes it."""
+    """F9 opens the card of the item that the game shows, and the card follows you to the next item. F9 again closes it."""
 
     def __init__(
         self,
         *,
         read_cards: Callable[[], list[dict[str, Any]]],
         read_reasons: Callable[[], dict[str, Any]],
+        reader: ScreenReader,
         is_on: bool,
         address: str,
         work_dir: Path,
@@ -134,7 +144,7 @@ class ItemCard:
         self._read_reasons = read_reasons
         self._address = address
         self._work_dir = work_dir
-        self._reader = ScreenReader()
+        self._reader = reader
         self._pictures: dict[str, bytes] = {}
         self._wake = threading.Event()
         self._is_stopped = False
@@ -190,14 +200,14 @@ class ItemCard:
         from . import overlay  # needs Windows
 
         overlay.use_real_pixels()
-        key = overlay.HotKey(overlay.VK_F8)
+        key = overlay.HotKey(overlay.VK_F9)
         window = shown = None
         next_look = 0.0
         is_warm = False
         while not self._is_stopped:
             is_in_game = self.is_on and overlay.is_game_in_front()
             if not key.listen(is_in_game):
-                self.error = "Another program uses F8."
+                self.error = "Another program uses F9."
             is_pressed = key.was_pressed()
             try:
                 if is_in_game and not is_warm:  # the first reading is slow, so do it before the player asks

@@ -136,18 +136,23 @@ def parse_cerimal_documents(data: bytes) -> list[CerimalDocument]:
     return documents
 
 
+def realm_contents(document: CerimalDocument, dictionary: bytes | None = None) -> Any:
+    """Everything in a realm. This takes the most time of an import, so read it once and pass it on."""
+    if document.root_type != "Quantum.RealmContents":
+        return None
+    return _parse_content_root(_parse_schema(document.schema), _document_content_payload(document, dictionary))
+
+
 def inventory_snapshots_from_cerimal_document(
     document: CerimalDocument,
     dictionary: bytes | None = None,
+    realm: Any = None,
 ) -> list[dict[str, Any]]:
     if document.root_type not in {"Quantum.CharacterContents", "Quantum.RealmContents"}:
         return []
 
-    schema = _parse_schema(document.schema)
-    content = _document_content_payload(document, dictionary)
-
     if document.root_type == "Quantum.RealmContents":
-        realm = _parse_content_root(schema, content)
+        realm = realm or realm_contents(document, dictionary)
         return [
             _snapshot_from_item_instance(item, index, f"RealmInventory.Items[{index}]", -1)
             for index, item in enumerate(_as_list(_find(realm, "RealmInventory.Items")))
@@ -155,7 +160,8 @@ def inventory_snapshots_from_cerimal_document(
             _find(realm, "ActivitiesRealmSerializedData")
         )
 
-    inventory = _parse_root_field(schema, content, "Inventory")
+    content = _document_content_payload(document, dictionary)
+    inventory = _parse_root_field(_parse_schema(document.schema), content, "Inventory")
     entries = _as_list(inventory)
     if not entries:
         return []
@@ -170,11 +176,12 @@ def inventory_snapshots_from_cerimal_document(
 def realm_progress_from_cerimal_document(
     document: CerimalDocument,
     dictionary: bytes | None = None,
+    realm: Any = None,
 ) -> tuple[dict[int, int], dict[int, int]]:
     """The status of every activity, and the states of every world event."""
     if document.root_type != "Quantum.RealmContents":
         return {}, {}
-    realm = _parse_content_root(_parse_schema(document.schema), _document_content_payload(document, dictionary))
+    realm = realm or realm_contents(document, dictionary)
     activity_statuses = {
         guid: _node_int(_find(state, "ActivityStatus")) or 0
         for state in _as_list(_find(realm, "ActivitiesRealmSerializedData.ActivityStates"))

@@ -9,6 +9,8 @@ import pystray
 import webview
 from PIL import Image
 
+from .card_drawer import CardDrawer
+
 
 ICON = Path(__file__).with_name("app.ico")
 WEBVIEW2_KEY = r"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -42,6 +44,7 @@ class AppWindow:
             "Wickedly Overlay", address, width=1360, height=860, min_size=(420, 480), background_color="#0B0D10", text_select=True, zoomable=True
         )
         self._window.events.closing += self._closing
+        self.draw = CardDrawer(self._window).draw
         self._tray = pystray.Icon(
             "wicked",
             Image.open(ICON),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import subprocess
 import sys
 import threading
@@ -12,10 +13,15 @@ import urllib.request
 import winsound
 from ctypes import wintypes
 from pathlib import Path
+from urllib.parse import urljoin
+
+import webview
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from app.wicked_app import overlay
+from app.wicked_app.card_drawer import CardDrawer
 from app.wicked_app.overlay import OverlayWindow, card_place, card_scale, draw_card, find_game, handle_messages, user32, window_rect
 from app.wicked_app.overlay_check import compare, is_fast_enough, read_frames
 
@@ -34,6 +40,7 @@ class FrameRecorder:
     def __init__(self, folder: Path) -> None:
         self.recording, self.table = folder / "frames.etl", folder / "frames.csv"
         self.state, self.stop_request = folder / "recorder.txt", folder / "stop"
+        folder.mkdir(parents=True, exist_ok=True)
         for path in (self.recording, self.table, self.state, self.stop_request):
             path.unlink(missing_ok=True)
 
@@ -89,6 +96,18 @@ def wait_for_game(game: int, seconds: float) -> None:
 def draw_again_and_again(address: str, scale: float, is_wanted: threading.Event) -> None:
     while is_wanted.wait():
         draw_card(address, WORK_DIR, scale)
+        time.sleep(0.5)  # far more often than the app needs, and about as often as Edge could
+
+
+def switch_shop_highlights(address: str, is_on: bool) -> None:
+    body = json.dumps({"option": "shop-highlights", "on": is_on}).encode()
+    request = urllib.request.Request(urljoin(address, "/api/overlay"), body, {"Content-Type": "application/json"})
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+def are_shop_highlights_on(address: str) -> bool:
+    with urllib.request.urlopen(urljoin(address, "/api/status"), timeout=10) as response:
+        return json.load(response)["overlay"]["shopHighlights"]["on"]
 
 
 def main() -> None:
@@ -97,11 +116,28 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=8, help="how long the card stays without --measure")
     parser.add_argument("--measure", action="store_true", help="measure the frame rate with and without the card")
     parser.add_argument("--draw", action="store_true", help="also draw the card again and again while it is shown, with --measure")
+    parser.add_argument("--shop", action="store_true", help="switch the highlights in the shop on and off instead of showing a card, with --measure")
     arguments = parser.parse_args()
-
     game = find_game()
     if game is None:
         raise SystemExit("Start the game first.")
+
+    # The app draws its cards in its own WebView2, so the test does the same.
+    window = webview.create_window("Overlay test", arguments.address, x=-4000, y=0, focus=False)
+    overlay.draw_in_window = CardDrawer(window).draw
+    webview.start(run_and_close, (arguments, game, window), gui="edgechromium")
+
+
+def run_and_close(arguments: argparse.Namespace, game: int, window: webview.Window) -> None:
+    try:
+        run(arguments, game)
+    except SystemExit as reason:
+        print(reason)
+    finally:
+        window.destroy()
+
+
+def run(arguments: argparse.Namespace, game: int) -> None:
     game_process = wintypes.DWORD()
     user32.GetWindowThreadProcessId(game, ctypes.byref(game_process))
     try:
@@ -117,6 +153,7 @@ def main() -> None:
         threading.Thread(target=draw_again_and_again, args=(arguments.address, card_scale(area), is_drawing), daemon=True).start()
     middle = wintypes.POINT(place[0] + card.width // 2, place[1] + card.height // 2)
 
+    had_highlights = arguments.shop and are_shop_highlights_on(arguments.address)
     recorder = FrameRecorder(WORK_DIR)
     blocks, blocks_without_focus, clicks_blocked = [], 0, 0
     if arguments.measure:
@@ -126,7 +163,10 @@ def main() -> None:
         print("Go to the game and stand still. The test starts when the game is in front for 5 seconds.")
         wait_for_game(game, 5)
         for shown in BLOCKS if arguments.measure else (True,):
-            window.show(card, *place) if shown else window.hide()
+            if arguments.shop:
+                switch_shop_highlights(arguments.address, shown)
+            else:
+                window.show(card, *place) if shown else window.hide()
             is_drawing.set() if shown else is_drawing.clear()
             start, has_focus = time.time(), True
             end = time.monotonic() + (BLOCK_SECONDS if arguments.measure else arguments.seconds)
@@ -143,6 +183,8 @@ def main() -> None:
         is_drawing.clear()
         window.close()
         recorder.stop()
+        if arguments.shop:
+            switch_shop_highlights(arguments.address, had_highlights)
     winsound.MessageBeep()
     print("Game kept the focus: " + ("yes" if blocks_without_focus == 0 else f"no, not in {blocks_without_focus} parts. They do not count."))
     print(f"Clicks go to the game: {'yes' if clicks_blocked == 0 else 'no'}")
@@ -153,7 +195,7 @@ def main() -> None:
         except ValueError as error:
             raise SystemExit(f"No result: {error}.") from error
         for name, found in result.items():
-            print(f"{name:>8} the card: {found['fps']} fps, slowest 1%: {found['slowest1PercentFps']} fps")
+            print(f"{name:>8} {'the highlights' if arguments.shop else 'the card'}: {found['fps']} fps, slowest 1%: {found['slowest1PercentFps']} fps")
             print(f"         per part {found['blocks']}, slowest 1% {found['slowestBlocks']}")
         print("Result: the overlay is fast enough." if is_fast_enough(result) else "Result: the overlay makes the game slower.")
 

@@ -15,6 +15,7 @@ REASONS = {
     "better": ("Better than what you wear", True),
     "legendary": ("Legendary", True),
     "high": ("High roll", True),
+    "higher-level": ("Higher item level than yours", True),
     "enchanted": ("Any gear with an enchantment", False),
 }
 
@@ -23,10 +24,13 @@ def highlight_reasons(
     card: dict[str, Any], worn: Iterable[dict[str, Any]], advice: dict[str, Any] | None, enabled: set[str]
 ) -> list[dict[str, str]]:
     """Why this card deserves attention. The overlay shows a card only for these reasons, and prints them."""
+    worn = list(worn)
     found = {}
     perfect = level_best = rolls = 0
     if wanted := (advice["cards"] if advice else {}).get(card["id"]):
         found["donor" if wanted["word"] == "Donor" else "build"] = (wanted["word"], wanted["detail"])
+    if lower := min((item for item in worn if _is_higher_level(card, item)), key=lambda item: item["level"], default=None):
+        found["higher-level"] = ("Higher item level", f"Level {card['level']}. You wear {lower['name']}, level {lower['level']}")
     if card["slot"] and card["effects"]:
         at_level = f"item level {card['level']}" if card["level"] else "its item level"
         perfect, rolls = count_words(card, PERFECT)
@@ -57,8 +61,7 @@ def highlight_reasons(
 
 def is_better(card: dict[str, Any], worn: dict[str, Any]) -> bool:
     """Every enchantment of the worn item, none lower, and one higher or extra. Anything unclear is not better."""
-    is_same_kind = card["slot"] == worn["slot"] and (card["slot"] != "weapon" or card["type"] == worn["type"])
-    if card["key"] == worn["key"] or not is_same_kind or worn["exalted"]:
+    if card["key"] == worn["key"] or worn["exalted"] or not _is_same_kind(card, worn):
         return False
     new, old = _by_key(card), _by_key(worn)
     if new is None or old is None or not old.keys() <= new.keys():
@@ -70,6 +73,14 @@ def is_better(card: dict[str, Any], worn: dict[str, Any]) -> bool:
     if any(change is None or change < 0 for change in changes):
         return False
     return bool(extra) or any(changes)
+
+
+def _is_same_kind(card: dict[str, Any], worn: dict[str, Any]) -> bool:
+    return card["slot"] is not None and card["slot"] == worn["slot"] and (card["slot"] != "weapon" or card["type"] == worn["type"])
+
+
+def _is_higher_level(card: dict[str, Any], worn: dict[str, Any]) -> bool:
+    return _is_same_kind(card, worn) and (card["level"] or 0) > (worn["level"] or 0) > 0
 
 
 def _by_key(card: dict[str, Any]) -> dict[str, dict[str, Any]] | None:

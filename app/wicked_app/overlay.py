@@ -4,10 +4,12 @@ import ctypes
 import os
 import subprocess
 import time
+import traceback
 from ctypes import wintypes
 from pathlib import Path
+from typing import Callable
 
-from PIL import Image, ImageChops, ImageGrab
+from PIL import Image, ImageChops
 
 
 GAME_TITLE = "NoRestForTheWicked"
@@ -28,17 +30,21 @@ PM_REMOVE = 1
 QS_ALLINPUT = 0x04FF
 WM_HOTKEY = 0x0312
 MOD_NOREPEAT = 0x4000
-VK_F7, VK_F8 = 0x76, 0x77
+VK_F7, VK_F8, VK_F9 = 0x76, 0x77, 0x78
 BOTH_STICKS = 0x0040 | 0x0080
 CONTROLLERS = 4
 SECONDS_BETWEEN_CONTROLLER_SEARCHES = 3.0
 IN_PICTURES, NOT_IN_PICTURES = 0x0, 0x11
+COPY_WITH_LAYERED_WINDOWS = 0x40CC0020
 SECONDS_TO_LEAVE_THE_PICTURE = 0.05
 PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+draw_in_window: Callable[[str, float, int, int], Image.Image] | None = None  # the app window sets this, see card_drawer.py
+
 WindowProcedure = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
 
@@ -120,6 +126,10 @@ _declare(gdi32, "DeleteDC", wintypes.BOOL, wintypes.HDC)
 _declare(gdi32, "SelectObject", wintypes.HGDIOBJ, wintypes.HDC, wintypes.HGDIOBJ)
 _declare(gdi32, "DeleteObject", wintypes.BOOL, wintypes.HGDIOBJ)
 _declare(
+    gdi32, "BitBlt", wintypes.BOOL, wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+)
+_declare(
     gdi32, "CreateDIBSection", wintypes.HBITMAP, wintypes.HDC, ctypes.POINTER(BitmapHeader), wintypes.UINT,
     ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD,
 )
@@ -148,10 +158,31 @@ def take_picture(area: tuple[int, int, int, int]) -> Image.Image:
     try:
         if own_windows:
             time.sleep(SECONDS_TO_LEAVE_THE_PICTURE)
-        return ImageGrab.grab(area, all_screens=True)
+        return copy_screen(area)
     finally:
         for handle in own_windows:
             user32.SetWindowDisplayAffinity(handle, IN_PICTURES)
+
+
+def copy_screen(area: tuple[int, int, int, int]) -> Image.Image:
+    """Only this part of the screen. Pillow copies all screens first, which takes ten times as long for a small part."""
+    left, top, right, bottom = area
+    width, height = right - left, bottom - top
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    header = BitmapHeader(size=ctypes.sizeof(BitmapHeader), width=width, height=-height, planes=1, bits=32)
+    pixels = ctypes.c_void_p()
+    bitmap = gdi32.CreateDIBSection(memory, ctypes.byref(header), 0, ctypes.byref(pixels), None, 0)
+    previous = gdi32.SelectObject(memory, bitmap)
+    try:
+        if not gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, COPY_WITH_LAYERED_WINDOWS):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return Image.frombytes("RGB", (width, height), ctypes.string_at(pixels, width * height * 4), "raw", "BGRX")
+    finally:
+        gdi32.SelectObject(memory, previous)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
 
 
 def pointer_place() -> tuple[int, int]:
@@ -185,6 +216,7 @@ class HotKey:
     def __init__(self, key: int) -> None:
         self._key = key
         self._is_listening = False
+        self.is_taken = False
 
     def listen(self, is_wanted: bool) -> bool:
         """False when another program already has the key."""
@@ -192,7 +224,8 @@ class HotKey:
             return True
         self._is_listening = is_wanted
         if is_wanted:
-            return bool(user32.RegisterHotKey(None, self._key, MOD_NOREPEAT, self._key))
+            self.is_taken = not user32.RegisterHotKey(None, self._key, MOD_NOREPEAT, self._key)
+            return not self.is_taken
         user32.UnregisterHotKey(None, self._key)
         return True
 
@@ -210,8 +243,8 @@ class ListKeys(HotKey):
         self._next_search = 0.0
         self._were_sticks_down = False
 
-    def were_pressed(self) -> bool:
-        is_key_pressed = self.was_pressed()
+    def was_pressed(self) -> bool:
+        is_key_pressed = super().was_pressed()
         are_sticks_down = self._is_listening and self._buttons() & BOTH_STICKS == BOTH_STICKS
         is_new_press = are_sticks_down and not self._were_sticks_down
         self._were_sticks_down = are_sticks_down
@@ -265,7 +298,7 @@ def draw_card(address: str, work_dir: Path, scale: float) -> Image.Image:
 
 
 def draw_sheet(address: str, work_dir: Path, scale: float, count: int) -> list[Image.Image]:
-    """Several cards in one picture, because starting Edge takes longer than drawing."""
+    """Several cards in one picture, because one drawing is faster than twelve."""
     rows = -(-count // SHEET_COLUMNS)
     sheet = _draw_page(address, work_dir, scale, CELL_WIDTH * SHEET_COLUMNS, CELL_HEIGHT * rows + WINDOW_BORDER)
     cards = []
@@ -283,7 +316,12 @@ def _visible_part(image: Image.Image) -> Image.Image:
 
 
 def _draw_page(address: str, work_dir: Path, scale: float, width: int, height: int) -> Image.Image:
-    """Let Edge draw a page of the app as a picture with a clear background."""
+    """A page of the app as a picture with a clear background. Edge draws it when the app has no window."""
+    if draw_in_window:
+        try:
+            return draw_in_window(address, scale, width, height)
+        except Exception:  # Edge is slower, but the card still comes
+            traceback.print_exc()
     image = _draw_page_once(address, work_dir, scale, width, height)
     if image.getchannel("A").getbbox() is None:  # the first start of Edge in a new folder can give an empty picture
         image = _draw_page_once(address, work_dir, scale, width, height)
@@ -335,7 +373,7 @@ class OverlayWindow:
 
     def __init__(self) -> None:
         use_real_pixels()
-        self._class_name = f"{WINDOW_CLASS}{id(self)}"  # the list and a pickup card can be open together
+        self._class_name = f"{WINDOW_CLASS}{id(self)}"  # a list and a card can be open together
         self._procedure = WindowProcedure(user32.DefWindowProcW)
         self._instance = kernel32.GetModuleHandleW(None)
         window_class = WindowClass(procedure=self._procedure, instance=self._instance, class_name=self._class_name)

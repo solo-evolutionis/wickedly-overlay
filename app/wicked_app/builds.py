@@ -24,7 +24,9 @@ SLOT_NAMES = {
     "offhand": "Off-hand",
 }
 RING_NOTE = "Rings cannot be changed. Find one that already has this."
+LEGENDARY_NOTE = "A legendary comes with its own enchantments. You cannot add others."
 EMBER = "Essence Ember"
+EMBER_NOTE = f"Needs an {EMBER}."
 
 
 def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -39,6 +41,12 @@ def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+def name_effects(builds: list[dict[str, Any]], labels: dict[str, Any]) -> None:
+    """A saved build keeps the name that an enchantment had then. Show the name of today."""
+    for effect in (effect for build in builds for piece in build["pieces"] for effect in piece["effects"]):
+        effect["label"] = labels.get(effect["key"], effect["label"])
 
 
 def save_build(
@@ -110,10 +118,11 @@ def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
 
 def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: list[dict[str, Any]]) -> dict[str, Any]:
     """Match one build with the player's items: what each piece still needs, and what to do with each card."""
-    pieces = build["pieces"]
+    pieces = [piece for piece in build["pieces"] if _asks_for_something(piece)]
     bases = _choose_bases(pieces, cards)
     base_ids = {base["id"] for base in bases if base}
     donors = _choose_donors(pieces, bases, cards)
+    embers = sum(card["quantity"] for card in cards if card["name"] == EMBER and _tier(card) == HAVE)
     verdicts: dict[str, dict[str, str]] = {}
     supplies = _Supplies(cards, classes)
     shown = []
@@ -135,6 +144,7 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
         for effect in effects:
             if effect["status"] in TIER_STATUS.values() and effect["cardId"]:
                 card = effect["card"]
+                effect.update(_donor_move(card, embers))
                 word = "Donor" if _tier(card) == HAVE else _get_word(card)
                 verdicts.setdefault(card["id"], {"word": word, "detail": f"Donor for your {slot_name.lower()}: {effect['label']}"})
         for card in better:
@@ -151,11 +161,17 @@ def build_advice(build: dict[str, Any], cards: list[dict[str, Any]], classes: li
     transfers = sum(effect["transfer"] for piece in shown for effect in piece["effects"])
     return {
         "pieces": shown,
+        "anyItem": [SLOT_NAMES[piece["slot"]].lower() for piece in build["pieces"] if piece not in pieces],
         "done": sum(piece["done"] for piece in shown),
         "total": sum(piece["total"] for piece in shown),
-        "embers": {"need": transfers, "held": sum(card["quantity"] for card in cards if card["name"] == EMBER and _tier(card) == HAVE)},
+        "embers": {"need": transfers, "held": embers},
         "cards": verdicts,
     }
+
+
+def _asks_for_something(piece: dict[str, Any]) -> bool:
+    """Any helmet of any rarity is no wish, so it is not progress either."""
+    return bool(piece.get("catalogueId") or piece["rarity"] != "any" or piece["effects"] or piece["gems"] or piece["runes"])
 
 
 class _Supplies:
@@ -289,6 +305,8 @@ def _rarity_problem(piece: dict[str, Any], base: dict[str, Any]) -> str:
 
 
 def _transfer_problem(piece: dict[str, Any], base: dict[str, Any] | None) -> str:
+    if piece["rarity"] == "legendary":
+        return LEGENDARY_NOTE
     if base is None:
         return ""
     if _rarity_problem(piece, base):
@@ -324,6 +342,13 @@ def _choose_donors(
     return chosen
 
 
+def _donor_move(donor: dict[str, Any], embers: int) -> dict[str, Any]:
+    """If the player can use this donor now, and what it waits for. The list over the game shows this."""
+    if embers > 0:
+        return {"isNow": _tier(donor) != LATER, "wait": ""}
+    return {"isNow": False, "wait": f"Keep as donor. {EMBER_NOTE}" if _tier(donor) == HAVE else EMBER_NOTE}
+
+
 def _base_need(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str, Any]:
     if base is None:
         return {"status": "missing", "cardId": None, "note": "You do not have it, and no shop or reward in your save has it."}
@@ -332,7 +357,7 @@ def _base_need(piece: dict[str, Any], base: dict[str, Any] | None) -> dict[str, 
     if problem := _rarity_problem(piece, base):
         return {"status": "have", "cardId": base["id"], "note": problem}
     missing_slots = len(piece["gems"]) - base["gemSlots"]
-    note = f"The build uses {len(piece['gems'])} gems, but this copy has {base['gemSlots']} gem slots." if missing_slots > 0 else ""
+    note = f"The build uses {len(piece['gems'])} gems, but this copy has {base['gemSlots']} gem slot{'' if base['gemSlots'] == 1 else 's'}." if missing_slots > 0 else ""
     return {"status": "done", "cardId": base["id"], "note": note}
 
 

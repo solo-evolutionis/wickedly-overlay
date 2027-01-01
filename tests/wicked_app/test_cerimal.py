@@ -552,3 +552,12 @@ def test_realm_progress_has_activities_and_world_events(monkeypatch):
         SimpleNamespace(root_type="Quantum.RealmContents", schema=b"")
     ) == ({7: 2}, {900: 5, 901: 0})
     assert cerimal_module.realm_progress_from_cerimal_document(SimpleNamespace(root_type="Quantum.CharacterContents")) == ({}, {})
+
+
+def test_a_realm_that_was_read_before_is_not_read_again(monkeypatch):
+    monkeypatch.setattr(cerimal_module, "_document_content_payload", lambda *args: pytest.fail("read twice"))
+    document = SimpleNamespace(root_type="Quantum.RealmContents", schema=b"")
+    realm = {"RealmInventory": {"Items": []}}
+
+    assert cerimal_module.inventory_snapshots_from_cerimal_document(document, None, realm) == []
+    assert cerimal_module.realm_progress_from_cerimal_document(document, None, realm) == ({}, {})

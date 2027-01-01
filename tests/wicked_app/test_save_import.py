@@ -806,6 +806,7 @@ def test_goods_of_a_closed_shop_are_not_imported(tmp_path, monkeypatch, world_ev
     source = tmp_path / "realm.cerimal"
     source.write_bytes(b"")
     monkeypatch.setattr(save_import_module, "parse_cerimal_documents", lambda content: ["document"])
+    monkeypatch.setattr(save_import_module, "realm_contents", lambda *args: {})
     monkeypatch.setattr(save_import_module, "realm_progress_from_cerimal_document", lambda *args: ({}, world_events))
     monkeypatch.setattr(save_import_module, "inventory_snapshots_from_cerimal_document", lambda *args: [hat, thumb])
 

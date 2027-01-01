@@ -1,15 +1,14 @@
-import { HAVE, adviceFor, effectLine, kindLine, slot, verdict } from "./card.js";
+import { HAVE, adviceFor, cardOf, effectLine, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
 import { el, plural } from "./dom.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
-import { loadStore, request, store } from "./store.js";
+import { loadStore, store } from "./store.js";
 
 await loadStore();
 const query = new URLSearchParams(location.search);
 const wanted = query.getAll("card");
-const reasons = query.has("list") ? {} : await request("/api/highlights");
 const example = () => {
   const mine = store.items.filter((card) => HAVE.has(card.place));
-  return mine.find((card) => reasons[card.key]?.length) ?? mine.find((card) => card.slot && card.effects.length) ?? mine[0];
+  return mine.find((card) => reasonsFor(card).length) ?? mine.find((card) => card.slot && card.effects.length) ?? mine[0];
 };
 const cards = wanted.length ? wanted.map((key) => store.items.find((card) => card.key === key)) : [example()];
 const rows = query.getAll("row").map((key) => store.items.find((card) => card.key === key)).filter(Boolean);
@@ -17,7 +16,7 @@ const more = Number(query.get("more"));
 const look = query.get("look");
 
 function pickup(card) {
-  const [first, ...others] = reasons[card.key] ?? [];
+  const [first, ...others] = reasonsFor(card);
   const top = [first, ...others].find((reason) => reason?.onEveryRoll);
   return el(
     "article",
@@ -36,7 +35,7 @@ function pickup(card) {
 }
 
 function pickupRow(card) {
-  const [first] = reasons[card.key] ?? [];
+  const [first] = reasonsFor(card);
   return el(
     "li",
     { class: `offer rarity-${card.rarity}` },
@@ -68,16 +67,21 @@ async function showPickups() {
 }
 
 const MOST_ROWS = 4;
+const HIGHEST_SHOP = 800; // the list starts below the top of the screen
 
-function offerRow(card) {
-  const [word, detail] = verdict(card);
+function row(card, name, lines, word, detail) {
   return el(
     "li",
     { class: `offer rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}` },
     slot(card, "slot-small"),
-    el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, card.name), card.activity && el("p", { class: "item-kind" }, card.activity.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text))),
+    el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, name), lines),
     el("p", { class: "verdict" }, word, detail && el("small", {}, detail)),
   );
+}
+
+function offerRow(card) {
+  const lines = [card.activity && el("p", { class: "item-kind" }, card.activity.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text))];
+  return row(card, card.name, lines, ...verdict(card));
 }
 
 function shopSection({ name, offers, trades, rows }) {
@@ -100,10 +104,27 @@ function shopList(stops, quiet) {
   );
 }
 
+function offersWorthALook(shop, onScreen) {
+  const groups = buildStops().find(({ name }) => name === shop)?.groups;
+  const offers = groups ? [...groups.wanted, ...groups.highlighted].filter((card) => onScreen.includes(card.key) && reasonsFor(card).length) : [];
+  return { name: shop, offers, trades: offers.filter((card) => card.place === "trade"), rows: offers.length };
+}
+
+async function showOneShop(shop, onScreen) {
+  const stop = offersWorthALook(shop, onScreen);
+  const draw = () => document.body.replaceChildren(el("article", { class: "shop-list is-one-shop" }, stop.offers.length ? shopSection(stop) : el("p", {}, `${shop} has nothing worth a look now.`)));
+  draw();
+  await document.fonts.ready;
+  while (document.body.scrollHeight > HIGHEST_SHOP && stop.rows > 1) {
+    stop.rows -= 1;
+    draw();
+  }
+}
+
 async function showShopList() {
   const all = buildStops().map(({ name, cards, groups }) => {
-    const offers = [...groups.wanted, ...groups.payable, ...(store.builds.advice || name === "Items you sold" ? [] : groups.special.filter((card) => card.place === "shop"))];
-    const trades = [...groups.wanted.filter((card) => card.place === "trade"), ...groups.payable];
+    const offers = [...groups.wanted, ...groups.highlighted, ...groups.payable, ...(store.builds.advice || name === "Items you sold" ? [] : groups.special.filter((card) => card.place === "shop"))];
+    const trades = offers.filter((card) => card.place === "trade");
     return { name, offers, trades, rows: Math.min(MOST_ROWS, offers.length), isShop: cards.some((card) => ["shop", "trade", "later"].includes(card.place)) };
   });
   const stops = all.filter(({ offers }) => offers.length);
@@ -113,17 +134,105 @@ async function showShopList() {
   await document.fonts.ready;
   // The picture is as high as the screen. The longest shop gives up a row first, so every shop stays visible.
   while (document.body.scrollHeight > window.innerHeight && stops.some(({ rows }) => rows > 0)) {
-    const most = Math.max(...stops.map(({ rows }) => rows));
-    stops.findLast(({ rows }) => rows === most).rows -= 1;
+    shortenLongest(stops);
     draw();
   }
 }
 
-if (query.has("list")) {
+function shortenLongest(parts) {
+  const most = Math.max(...parts.map(({ rows }) => rows));
+  parts.findLast(({ rows }) => rows === most).rows -= 1;
+}
+
+const KINDS = { Enchantments: "effects", Gems: "gems", Runes: "runes" };
+const needsOf = (piece) => [piece.base, ...piece.effects, ...piece.gems, ...piece.runes];
+const nameOf = (need) => need.label ?? need.name ?? cardOf(need.cardId).name;
+const sentences = (...parts) => parts.filter(Boolean).map((part) => `${part.replace(/\.$/, "")}.`).join(" ");
+
+const isForNow = ({ status, transfer, isNow }) => (transfer ? isNow : status === "get");
+
+function needRow(need, piece) {
+  const card = cardOf(need.cardId) ?? { name: need.name, rarity: "common" };
+  const lines = [need.name ? `For your build: ${piece.name}` : adviceFor(card).detail, need.note].filter(Boolean);
+  return row(card, need.name ?? card.name, lines.map((line) => el("p", {}, line)), adviceFor(card)?.word ?? "Unlock", HAVE.has(card.place) ? placeLine(card) : card.merchant);
+}
+
+function sourceText(need) {
+  const card = cardOf(need.cardId);
+  if (need.transfer) return sentences(card.name, !HAVE.has(card.place) && placeLine(card), need.wait);
+  return sentences(need.status === "have" ? "You have it" : adviceFor(card).word, card && placeLine(card), need.note);
+}
+
+function missingLines(piece) {
+  const isNowhere = ({ status }) => status === "missing";
+  const sourced = needsOf(piece).filter((need) => !["done", "missing"].includes(need.status) && !isForNow(need));
+  return [
+    isNowhere(piece.base) && { count: 1, content: el("li", { class: "offer-more" }, "You do not have it.") },
+    ...sourced.map((need) => ({ count: 1, content: el("li", {}, `${nameOf(need)}: ${sourceText(need)}`) })),
+    ...Object.entries(KINDS).map(([kind, key]) => {
+      const needs = piece[key].filter(isNowhere);
+      return needs.length > 0 && { count: needs.length, content: el("li", {}, el("span", { class: "offer-more" }, `${kind}: `), needs.map(nameOf).join(", ")) };
+    }),
+  ].filter(Boolean);
+}
+
+const shownLines = ({ lines, rows }) => el("ul", {}, lines.slice(0, rows).map(({ content }) => content));
+
+function buildItem(item) {
+  return el("div", { class: "build-item" }, el("div", { class: "shop-head" }, el("h3", {}, item.name), el("p", { class: "offer-more" }, `${item.done} of ${item.total}`)), shownLines(item));
+}
+
+function buildList(build, now, items, readyText) {
+  const { advice, classes } = store.builds;
+  const hidden = [now, ...items].flatMap(({ lines, rows }) => lines.slice(rows)).reduce((sum, { count }) => sum + count, 0);
+  const unlocked = new Set(classes.flatMap(({ traits }) => traits).filter((trait) => trait.unlocked).map(({ id }) => id));
+  return el(
+    "article",
+    { class: "shop-list build-list" },
+    el("div", { class: "shop-head" }, el("h1", {}, build.name), el("p", { class: "offer-more" }, `${advice.done} of ${advice.total} ready`)),
+    now.rows > 0 && el("section", { class: "is-wanted" }, el("h2", {}, "Get it now"), shownLines(now)),
+    items.length > 0 && el("section", {}, el("h2", {}, "Still missing"), items.map(buildItem), hidden > 0 && el("p", { class: "offer-more offer-quiet" }, `${hidden} more in the app`)),
+    readyText && el("p", { class: "offer-more offer-quiet" }, readyText),
+    build.traits.length > 0 && el("p", { class: "offer-more offer-quiet" }, `${build.traits.filter(({ id }) => unlocked.has(id)).length} of ${plural(build.traits.length, "trait")} unlocked`),
+  );
+}
+
+async function showBuildList() {
+  const build = store.builds.builds.find(({ active }) => active);
+  if (!build) {
+    document.body.replaceChildren(el("article", { class: "shop-list build-list" }, el("h1", {}, "No build in use"), el("p", {}, "Choose one in the app, on the Builds page.")));
+    return;
+  }
+  const { pieces } = store.builds.advice;
+  const part = (lines, piece = {}) => ({ ...piece, lines, rows: lines.length });
+  const now = part(pieces.flatMap((piece) => needsOf(piece).filter(isForNow).map((need) => ({ count: 1, content: needRow(need, piece) }))));
+  const items = pieces.filter(({ done, total }) => done < total).map((piece) => part(missingLines(piece), piece));
+  const ready = pieces.filter(({ done, total }) => done === total).map(({ name }) => name);
+  let readyText = ready.length ? `Ready: ${ready.join(", ")}` : "";
+  const draw = () => document.body.replaceChildren(buildList(build, now, items, readyText));
+  draw();
+  await document.fonts.ready;
+  const shorter = ready.length ? `${plural(ready.length, "item")} ready` : "";
+  while (document.body.scrollHeight > window.innerHeight && [now, ...items].some(({ rows }) => rows > 0)) {
+    if (readyText !== shorter) readyText = shorter;
+    else shortenLongest(items.some(({ rows }) => rows > 0) ? items : [now]);
+    draw();
+  }
+}
+
+if (query.has("shop")) {
+  await showOneShop(query.get("shop"), query.getAll("item"));
+} else if (query.has("list")) {
   await showShopList();
+} else if (query.has("build")) {
+  await showBuildList();
 } else if (query.has("sheet")) {
   document.body.append(el("div", { class: "card-sheet" }, cards.map((card) => el("div", {}, pickup(card)))));
 } else {
   await showPickups();
   if (look === "last") document.body.append(el("p", { class: "pickup-more" }, cards[0] ? "No item name found on the screen. This is your last pickup." : "No item name found on the screen."));
 }
+
+await document.fonts.ready;
+await Promise.all([...document.images].map((image) => image.decode().catch(() => null)));
+document.documentElement.dataset.drawn = ""; // card_drawer.py takes the picture now

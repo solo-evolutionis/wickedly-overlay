@@ -67,7 +67,7 @@ export function renderSettings(main) {
   const overlaySwitch = (option, isOn, name) =>
     button(isOn ? "Turn off" : "Turn on", "Saving", async () => {
       await post("/api/overlay", { option, on: !isOn });
-      return `${name} ${option === "pickup-cards" ? "are" : "is"} ${isOn ? "off" : "on"}.`;
+      return `${name} ${["pickup-cards", "shop-highlights"].includes(option) ? "are" : "is"} ${isOn ? "off" : "on"}.`;
     });
 
   const reasonSwitch = ({ option, label, on }) => {
@@ -75,6 +75,7 @@ export function renderSettings(main) {
     box.addEventListener("change", async () => {
       try {
         status.overlay = await post("/api/overlay", { option, on: box.checked });
+        store.highlights = await request("/api/highlights");
         tell(`${label}: ${box.checked ? "on" : "off"}.`);
       } catch (error) {
         box.checked = !box.checked;
@@ -147,16 +148,16 @@ export function renderSettings(main) {
               return "Go to the game within a minute. The example appears at the right side.";
             }),
           ),
-          el("h3", {}, "Show a card for"),
+          el("h3", {}, "What is worth a look"),
           el("div", { class: "switches" }, status.overlay.highlights.map(reasonSwitch)),
-          el("p", { class: "group-note" }, cardRule()),
+          el("p", { class: "group-note" }, `The same reasons count for what shops sell, in Next stop and in the shop list. ${cardRule()}`),
         ),
       status.overlay.possible &&
         el(
           "section",
           { class: "group" },
           el("h2", {}, "Item card over the game"),
-          el("p", {}, status.overlay.itemCard.on ? "On. In the game, open the details of an item and press F8. The card stays and follows you to the next item. Press F8 again to close it." : "Off."),
+          el("p", {}, status.overlay.itemCard.on ? "On. In the game, open the details of an item and press F9. The card stays and follows you to the next item. Press F9 again to close it." : "Off."),
           status.overlay.itemCard.error && el("p", { class: "group-error" }, status.overlay.itemCard.error),
           overlaySwitch("item-card", status.overlay.itemCard.on, "The item card"),
           el("p", { class: "group-note" }, "While the card is open, the app reads the item name from pictures of the game window, a few times a second. It does not save the pictures. An item that you just picked up can be shown after the next save."),
@@ -170,6 +171,26 @@ export function renderSettings(main) {
           status.overlay.shopList.error && el("p", { class: "group-error" }, status.overlay.shopList.error),
           overlaySwitch("shop-list", status.overlay.shopList.on, "The shop list"),
           el("p", { class: "group-note" }, "The list shows what to buy and trade, per merchant. It follows your save, so a trade that you just made can stay in the list for half a minute."),
+        ),
+      status.overlay.possible &&
+        el(
+          "section",
+          { class: "group" },
+          el("h2", {}, "Build list over the game"),
+          el("p", {}, status.overlay.buildList.on ? "On. In the game, press F8. Press F8 again to close the list." : "Off."),
+          status.overlay.buildList.error && el("p", { class: "group-error" }, status.overlay.buildList.error),
+          overlaySwitch("build-list", status.overlay.buildList.on, "The build list"),
+          el("p", { class: "group-note" }, "The list shows what your active build still needs, and what you can get now. It uses the same place as the shop list, so opening one closes the other."),
+        ),
+      status.overlay.possible &&
+        el(
+          "section",
+          { class: "group" },
+          el("h2", {}, "Highlights in the shop"),
+          el("p", {}, status.overlay.shopHighlights.on ? "On. When you trade with a merchant in the game, a list next to the shop shows what is worth a look, and why. The items get a gold frame." : "Off."),
+          status.overlay.shopHighlights.error && el("p", { class: "group-error" }, status.overlay.shopHighlights.error),
+          overlaySwitch("shop-highlights", status.overlay.shopHighlights.on, "Highlights in the shop"),
+          el("p", { class: "group-note" }, "While you play, the app looks once a second if you are in a shop. It reads a small part of the game window and does not save the pictures. It needs a 16:9 screen. Items that look the same both get a frame, so check the enchantment. An item that you just bought can stay in the list until the next save."),
         ),
       el(
         "section",

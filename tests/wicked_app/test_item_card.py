@@ -65,7 +65,7 @@ def test_the_open_card_follows_the_item_and_draws_each_item_once(tmp_path, monke
     from PIL import Image
 
     cards = [HAT, _card("new", "Breeches", "x", newAt=2.0)]
-    item_card = ItemCard(read_cards=lambda: cards, read_reasons=dict, is_on=True, address="", work_dir=tmp_path)
+    item_card = ItemCard(read_cards=lambda: cards, read_reasons=dict, reader=ScreenReader(), is_on=True, address="", work_dir=tmp_path)
     screen, drawn = [], []
     monkeypatch.setattr(item_card._reader, "read", lambda picture: [(text, 0, 0) for text in screen])
     overlay = SimpleNamespace(
@@ -104,7 +104,7 @@ def test_cards_are_drawn_in_advance_and_only_once(tmp_path, monkeypatch):
     monkeypatch.setattr(overlay, "draw_sheet", draw_sheet)
     monkeypatch.setattr(overlay, "draw_card", lambda *arguments: Image.new("RGBA", (1, 1)))
     cards = [_card("shop", "Leather Cap", place="shop"), HAT, _card("clay", "Clay", slot=None)]
-    item_card = ItemCard(read_cards=lambda: cards, read_reasons=dict, is_on=True, address="", work_dir=tmp_path)
+    item_card = ItemCard(read_cards=lambda: cards, read_reasons=dict, reader=ScreenReader(), is_on=True, address="", work_dir=tmp_path)
 
     item_card.draw_in_advance()
     item_card.draw_in_advance()
@@ -129,3 +129,13 @@ def test_windows_reads_a_name_from_a_picture():
         assert len(reader.read(image)) == 1
     finally:
         reader.close()
+
+
+def test_a_closed_reader_does_not_start_again():
+    from PIL import Image
+
+    reader = ScreenReader()
+    reader.close()
+
+    assert reader.read(Image.new("RGB", (8, 8))) == []
+    assert reader._process is None

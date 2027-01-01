@@ -4,7 +4,7 @@ import json
 import re
 import sqlite3
 
-from .database import _clean_modifier_display_name, _is_junk_catalogue_row
+from .database import _clean_modifier_display_name, _is_junk_catalogue_row, show_numbers_as_x
 from .equipment import slot_of
 from .player_items import type_name
 
@@ -41,7 +41,7 @@ def lookup(connection: sqlite3.Connection) -> dict[str, object]:
             label.lower(),
             {
                 "id": label.lower(),
-                "name": re.sub(r"\{\d+\}", "X", str(data.get("template") or label)),
+                "name": show_numbers_as_x(str(data.get("template") or label)),
                 "type": kind,
                 "ranges": [],
             },
@@ -61,15 +61,24 @@ def _enchantments(connection: sqlite3.Connection) -> list[dict[str, object]]:
     for row in connection.execute("select modifier_data from catalogue_items where record_type = 'enchantment-ref'"):
         data = json.loads(row["modifier_data"])
         rarity = ENCHANTMENT_RARITIES.get(data.get("enchantmentKind"))
-        label = effect_label(data)
-        if rarity and label and data["fits"]:
-            entry = found.setdefault((label.lower(), rarity), {"key": label.lower(), "label": label, "rarity": rarity, "fits": 0})
+        key = effect_key(data)
+        if rarity and key and data["fits"]:
+            entry = found.setdefault((key, rarity), {"key": key, "label": effect_label(data), "rarity": rarity, "fits": 0})
             entry["fits"] = int(entry["fits"]) | data["fits"]
     return sorted(found.values(), key=lambda entry: str(entry["key"]))
 
 
+def enchantment_labels(connection: sqlite3.Connection) -> dict[str, object]:
+    return {str(entry["key"]): entry["label"] for entry in _enchantments(connection)}
+
+
+def effect_key(data: dict[str, object]) -> str:
+    """Builds, donors and planner links find each other by this key, and saved builds hold it. Do not change it."""
+    return _clean_modifier_display_name(data.get("effectText"), "").lower()
+
+
 def effect_label(data: dict[str, object]) -> str:
-    label = _clean_modifier_display_name(data.get("effectText"), "")
+    label = show_numbers_as_x(str(data.get("effectText") or "").strip())
     return label[:1].upper() + label[1:]
 
 

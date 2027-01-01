@@ -327,6 +327,7 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .pickup-rest h2 { font-size: 1.1rem; color: var(--text-soft); }
 .pickup-rest ul { list-style: none; }
 .shop-list { width: 30rem; padding: 1rem 1.25rem 1.25rem; background: linear-gradient(#161c21, #0b0d10); }
+.shop-list.is-one-shop { width: 27rem; }
 .game-art .shop-list { background: url("/assets/ui/panel-common.png") top / 100% 100%; }
 .shop-list section + section { margin-top: 0.6rem; }
 .shop-list h2 { font-size: 1.2rem; color: var(--gold); }
@@ -340,3 +341,7 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .offer .verdict { max-width: 10rem; margin: 0; text-align: right; font-size: 1.05rem; }
 .offer-more { color: var(--text-soft); font-size: 0.95rem; }
 .offer-quiet { margin-top: 0.9rem; }
+.build-list h1 { font-size: 1.4rem; }
+.build-list section { margin-top: 0.6rem; }
+.build-list li { font-size: 0.95rem; line-height: 1.3; }
+.build-item, .build-list .offer-quiet { margin-top: 0.5rem; }

@@ -28,7 +28,9 @@ Start `Wickedly Overlay` from your desktop. The first start reads your game, whi
 When you close the window, the app stays in the tray next to the clock, so the cards over the game still work. Click the icon to open the window again. Right-click it and choose `Quit` to stop the app.
 
 - **F7**: what to buy and trade, per merchant.
-- **F8**: how good the item is that you look at.
+- **F8**: what your active build still needs, and what you can get now.
+- **F9**: how good the item is that you look at.
+- **In a shop**: a list and gold frames show what is worth a look. This goes by itself.
 
 ![A card for one item, with each roll in its range](docs/card.png)
 

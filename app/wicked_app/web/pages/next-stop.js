@@ -1,10 +1,11 @@
-import { adviceFor, byRoll, countText, itemRow, itemTile, panelHost, rarityRank } from "../card.js";
+import { adviceFor, byRoll, countText, itemRow, itemTile, panelHost, rarityRank, reasonsFor } from "../card.js";
 import { el, markCurrent, plural, sideButton } from "../dom.js";
 import { isNew, store } from "../store.js";
 import { activeText, activitySections, groupByActivity } from "./bounties.js";
 
 const REWARDS = "Bounties and challenges";
 const enchanted = (card) => card.effects.length > 0;
+const reasonRank = (card) => store.status.overlay.highlights.findIndex(({ option }) => option === `highlight-${reasonsFor(card)[0].name}`);
 
 export function buildStops() {
   const stops = new Map();
@@ -24,9 +25,11 @@ function describe(stop) {
   const at = (place) => stop.cards.filter((card) => card.place === place);
   const trades = at("trade").sort(byRoll);
   const stock = stop.cards.filter((card) => ["shop", "reward", "sold"].includes(card.place));
-  const rest = (cards) => cards.filter((card) => !adviceFor(card));
+  const isHighlighted = (card) => !adviceFor(card) && ["shop", "trade"].includes(card.place) && reasonsFor(card).length > 0;
+  const rest = (cards) => cards.filter((card) => !adviceFor(card) && !isHighlighted(card));
   const groups = {
     wanted: [...trades, ...stock].filter(adviceFor),
+    highlighted: [...trades, ...stock].filter(isHighlighted).sort((left, right) => reasonRank(left) - reasonRank(right) || byRoll(left, right)),
     payable: rest(trades).filter((card) => card.affordable).sort((left, right) => rarityRank(right) - rarityRank(left) || right.gear - left.gear),
     special: rest(stock).filter(enchanted).sort(byRoll),
     unpayable: rest(trades).filter((card) => !card.affordable),
@@ -35,15 +38,16 @@ function describe(stop) {
   };
   const activities = groupByActivity(stop.cards.filter((card) => card.activity));
   const isShop = ![REWARDS, "Items you sold"].includes(stop.name);
-  const count = groups.wanted.length || groups.payable.length + (isShop ? groups.special.length : 0);
+  const count = groups.wanted.length || groups.highlighted.length + groups.payable.length + (isShop ? groups.special.length : 0);
   const parts = [
     groups.wanted.length && `${groups.wanted.length} for your build`,
+    groups.highlighted.length && `${groups.highlighted.length} worth a look`,
     stock.some((card) => isNew(card) && card.place === "shop") && "new stock",
     groups.payable.length && plural(groups.payable.length, "trade you can pay", "trades you can pay"),
     groups.special.length && plural(groups.special.length, "enchanted item"),
   ].filter(Boolean);
   const fallback = groups.plain.length ? `${countText(groups.plain)}, none enchanted` : groups.unpayable.length ? `${plural(groups.unpayable.length, "trade")}, none you can pay` : "Nothing for sale yet";
-  const rank = groups.wanted.length * 1_000_000 + (isShop ? 100_000 : 0) + groups.payable.filter((card) => card.gear).length * 10_000 + groups.payable.length * 1_000 + groups.special.length * 10 + (groups.plain.length ? 1 : 0);
+  const rank = groups.wanted.length * 1_000_000 + (isShop ? 100_000 : 0) + groups.highlighted.length * 20_000 + groups.payable.filter((card) => card.gear).length * 10_000 + groups.payable.length * 1_000 + groups.special.length * 10 + (groups.plain.length ? 1 : 0);
   return { ...stop, groups, activities, count, rank, detail: parts.join(", ") || fallback };
 }
 
@@ -59,9 +63,10 @@ export function sharedPrice(cards) {
 }
 
 function headline(stop) {
-  const { wanted, payable, special, plain } = stop.groups;
+  const { wanted, highlighted, payable, special, plain } = stop.groups;
   if (stop.name === REWARDS) return wanted.length ? `${REWARDS} can give you ${plural(wanted.length, "item")} for your build` : "What bounties and challenges can give you";
   if (wanted.length) return `${stop.name} has ${plural(wanted.length, "item")} for your build`;
+  if (highlighted.length) return `${stop.name} has ${plural(highlighted.length, "item")} worth a look`;
   if (payable.length) return `${stop.name} has ${plural(payable.length, "trade")} you can pay for`;
   if (stop.name === "Items you sold") return "You can buy these back";
   if (special.length) return `${stop.name} sells ${plural(special.length, "enchanted item")}`;
@@ -72,7 +77,7 @@ function group(title, cards, build, note = null) {
   return cards.length ? el("section", { class: "group" }, el("h2", {}, title), note, build(cards)) : null;
 }
 
-export function renderNextStop(main, wanted) {
+export function renderNextStop(main, wantedName) {
   const stops = buildStops();
   const panel = panelHost();
   const work = el("section", { class: "work" });
@@ -81,9 +86,10 @@ export function renderNextStop(main, wanted) {
   const buttons = new Map();
 
   const shopSections = (stop) => {
-    const { wanted, payable, special, unpayable, plain, later } = stop.groups;
+    const { wanted, highlighted, payable, special, unpayable, plain, later } = stop.groups;
     return [
       group("For your build", wanted, rows, sharedPrice(wanted)),
+      group("Worth a look", highlighted, rows, sharedPrice(highlighted)),
       group("Trades you can pay", payable, rows, sharedPrice(payable)),
       group("Enchanted", special, rows),
       group("Trades you cannot pay yet", unpayable, rows),
@@ -99,17 +105,20 @@ export function renderNextStop(main, wanted) {
   };
 
   const show = (stop, isChoice = false) => {
-    const { wanted, payable, special, unpayable, plain } = stop.groups;
+    const { wanted, highlighted, payable, special, unpayable, plain } = stop.groups;
     const hasActivities = stop.activities.length > 0;
-    const lead = hasActivities ? activeText(stop.activities) : shopLead(stop);
+    const { advice } = store.builds;
+    const isNothingForBuild = !isChoice && stop.name !== wantedName && advice?.done < advice?.total && !stops.some(({ groups }) => groups.wanted.length);
+    const about = hasActivities ? activeText(stop.activities) : shopLead(stop);
+    const lead = isNothingForBuild ? `${headline(stop)}. ${about}` : about;
     work.replaceChildren(
-      el("h1", {}, headline(stop)),
+      el("h1", {}, isNothingForBuild ? "No shop or reward has anything for your build now" : headline(stop)),
       lead && el("p", { class: "lead" }, lead),
       ...(hasActivities ? activitySections(stop.activities, rows) : shopSections(stop)),
     );
     work.scrollTop = 0;
     markCurrent(side, buttons.get(stop.name));
-    const first = stop.activities[0]?.useful[0] ?? wanted[0] ?? payable[0] ?? special[0] ?? unpayable[0] ?? plain[0];
+    const first = stop.activities[0]?.useful[0] ?? wanted[0] ?? highlighted[0] ?? payable[0] ?? special[0] ?? unpayable[0] ?? plain[0];
     if (first) panel.showCard(first);
     else panel.clear();
     if (isChoice) history.replaceState(null, "", `#next/${encodeURIComponent(stop.name)}`);
@@ -124,5 +133,5 @@ export function renderNextStop(main, wanted) {
   side.append(el("p", { class: "side-note" }, "A shop shows here after you have talked to its merchant."));
   if (!store.builds.builds.length) side.prepend(el("p", { class: "side-note" }, "Make a build to see what to buy. ", el("a", { href: "#builds/new" }, "New build")));
   main.replaceChildren(side, work, panel.host);
-  show(stops.find((stop) => stop.name === wanted) ?? stops[0]);
+  show(stops.find((stop) => stop.name === wantedName) ?? stops[0]);
 }

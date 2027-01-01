@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 
 from app.wicked_app.database import connect_database, initialize_database, upsert_catalogue_item, upsert_owned_item
 from app.wicked_app.lookup import lookup
@@ -190,6 +191,16 @@ def test_the_card_judges_each_roll_and_the_item():
     assert [effect["word"] for effect in card["effects"]] == ["Level best", "Low"]
     assert (card["roll"], card["rollWord"]) == (100, "Level best on 1 of 2")
     assert (card["effects"][0]["levelBest"], card["effects"][0]["gameBest"]) == ("16%", "30%")
+
+
+@pytest.mark.parametrize(
+    ("rarity", "category", "saved", "shown"),
+    [("legendary", "weapons", 0, 1), ("legendary", "weapons", 2, 2), ("legendary", "rings", 0, 0), ("magical", "weapons", 0, 0), ("common", "weapons", 1, 1)],
+)
+def test_a_legendary_has_a_gem_slot_that_the_save_does_not_name(rarity, category, saved, shown):
+    item = {"owned_id": "one", "catalogue_category_slug": category, "raw_fields": {"itemState": {"value": rarity}, "gemSlots": saved}}
+
+    assert item_card(item)["gemSlots"] == shown
 
 
 def test_a_fixed_value_is_no_roll():

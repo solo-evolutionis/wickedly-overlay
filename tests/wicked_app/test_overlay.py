@@ -72,7 +72,7 @@ def test_both_sticks_count_once_and_only_while_the_app_listens(monkeypatch):
     def press(new_buttons: int) -> bool:
         nonlocal buttons
         buttons = new_buttons
-        return keys.were_pressed()
+        return keys.was_pressed()
 
     left_stick, right_stick = 0x0040, 0x0080
     assert not press(left_stick | right_stick)
@@ -101,3 +101,20 @@ def test_the_picture_of_the_screen_leaves_out_the_windows_of_the_app():
     finally:
         window.close()
     assert not overlay.OverlayWindow.open_windows
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the overlay needs Windows")
+def test_edge_draws_the_card_only_when_the_window_cannot(tmp_path, monkeypatch):
+    from app.wicked_app import overlay
+
+    red, blue = (Image.new("RGBA", (2, 2), colour) for colour in ("red", "blue"))
+    monkeypatch.setattr(overlay, "_draw_page_once", lambda *_arguments: blue)
+    monkeypatch.setattr(overlay, "draw_in_window", lambda *_arguments: red)
+    assert overlay.draw_card("address", tmp_path, 1).getpixel((0, 0)) == (255, 0, 0, 255)
+
+    def fail(*_arguments):
+        raise TimeoutError
+
+    for broken in (fail, None):
+        monkeypatch.setattr(overlay, "draw_in_window", broken)
+        assert overlay.draw_card("address", tmp_path, 1).getpixel((0, 0)) == (0, 0, 255, 255)

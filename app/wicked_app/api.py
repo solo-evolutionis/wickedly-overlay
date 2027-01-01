@@ -30,7 +30,7 @@ from .database import (
     replace_merchant_sources,
 )
 from .local_only import LocalOnly
-from .lookup import lookup
+from .lookup import enchantment_labels, lookup
 from .file_safety import safe_relative_name
 from .planner_link import read_planner_link
 from .pickups import OWN_PLACES, PickupOverlay, Pickups
@@ -45,14 +45,15 @@ from .save_import import (
 from .game_build import detect_save_build, find_bundles, installed_build_number, installed_bundle_dir
 from .save_scan import list_save_candidates, select_latest_save_files
 from .settings import AppSettings, project_root
-from .shop_list import ShopList, shop_list_content
+from .shop_watch import ShopWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, save_build
+from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build
 from .equipment import SLOT_FLAGS
 from .game_rules import add_game_rules, read_game_rules
 from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
-from .item_card import ItemCard
+from .item_card import ItemCard, ScreenReader
+from .key_lists import KeyList, OpenList, build_list_content, shop_list_content
 from .unity_catalogue import extract_unity_qdb_catalogue
 
 
@@ -98,10 +99,12 @@ class PlannerLinkRequest(BaseModel):
 
 
 class OverlayRequest(BaseModel):
-    option: Literal[("pickup-cards", "shop-list", "item-card", *(OPTION_PREFIX + name for name in REASONS))]
+    option: Literal[("pickup-cards", "shop-list", "build-list", "item-card", "shop-highlights", *(OPTION_PREFIX + name for name in REASONS))]
     on: bool
 
 
+SHOP_PLACES = {"shop", "trade"}
+HIGHLIGHT_PLACES = OWN_PLACES | SHOP_PLACES
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -134,10 +137,10 @@ def _content_disposition_filename(content_disposition: str) -> str:
     return params.get("filename", "")
 
 
-def _has_edge() -> bool:
-    from .overlay import EDGE_PATHS  # needs Windows
+def _can_draw() -> bool:
+    from . import overlay  # needs Windows
 
-    return any(path.is_file() for path in EDGE_PATHS)
+    return overlay.draw_in_window is not None or any(path.is_file() for path in overlay.EDGE_PATHS)
 
 
 def create_app(
@@ -253,12 +256,17 @@ def create_app(
         cards = _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
+        name_effects(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)))
         active = next((build for build in builds if build["active"]), None)
         return {
             "builds": builds,
             "classes": classes,
             "advice": build_advice(active, cards, classes) if active else None,
         }
+
+    def changed_builds() -> dict[str, object]:
+        draw_again()
+        return builds_payload()
 
     @app.get("/api/builds")
     def builds_route() -> dict[str, object]:
@@ -273,7 +281,7 @@ def create_app(
                 save_build(connection, request.name.strip(), pieces, traits, request.id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
-        return builds_payload()
+        return changed_builds()
 
     @app.post("/api/builds/planner-link")
     def planner_link_route(request: PlannerLinkRequest) -> dict[str, object]:
@@ -288,13 +296,13 @@ def create_app(
     def activate_build_route(build_id: int) -> dict[str, object]:
         with database_lock:
             activate_build(connection, build_id)
-        return builds_payload()
+        return changed_builds()
 
     @app.delete("/api/builds/{build_id}")
     def delete_build_route(build_id: int) -> dict[str, object]:
         with database_lock:
             delete_build(connection, build_id)
-        return builds_payload()
+        return changed_builds()
 
     def read_game(writer) -> int:
         bundle_dir = installed_bundle_dir(app_settings.game_install)
@@ -385,6 +393,11 @@ def create_app(
     def cards_and_advice() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
         return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"], builds_payload()["advice"]
 
+    def read_build_list() -> str:
+        payload = builds_payload()
+        active = next((build for build in payload["builds"] if build["active"]), None)
+        return build_list_content(active, payload["advice"], cards_and_advice()[0], payload["classes"])
+
     def find_pickups() -> tuple[list[str], list[str]]:
         found = pickups.find(*cards_and_advice(), enabled_reasons())
         return found if is_overlay_option_on("pickup-cards") else ([], [])
@@ -399,30 +412,64 @@ def create_app(
 
     is_overlay_possible = overlay_address is not None and sys.platform == "win32"
     pickup_overlay = PickupOverlay(find_pickups=find_pickups, address=overlay_address or "", work_dir=paths.scratch / "overlay")
-    shop_list = ShopList(
-        read_content=lambda: shop_list_content(*cards_and_advice()),
+    open_list = OpenList()
+    shop_list = KeyList(
+        name="shop list",
+        query="list=1",
+        make_key=lambda overlay: overlay.ListKeys(),
+        taken_message="Another program uses F7. The controller buttons still work.",
+        open_list=open_list,
+        read_content=lambda: shop_list_content(*cards_and_advice(), highlights_route()),
         is_on=is_overlay_option_on("shop-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
     )
+    build_list = KeyList(
+        name="build list",
+        query="build=1",
+        make_key=lambda overlay: overlay.HotKey(overlay.VK_F8),
+        taken_message="Another program uses F8.",
+        open_list=open_list,
+        read_content=read_build_list,
+        is_on=is_overlay_option_on("build-list"),
+        address=overlay_address or "",
+        work_dir=paths.scratch / "build-list",
+    )
+    screen_reader = ScreenReader()
     item_card = ItemCard(
         read_cards=lambda: cards_and_advice()[0],
         read_reasons=lambda: highlights_route(),
+        reader=screen_reader,
         is_on=is_overlay_option_on("item-card"),
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
-    overlay_parts = (pickup_overlay, shop_list, item_card) if is_overlay_possible else ()
+    shop_watch = ShopWatch(
+        read_shops=lambda: ([card for card in cards_and_advice()[0] if card["place"] in SHOP_PLACES], highlights_route()),
+        reader=screen_reader,
+        assets=paths.data_root,
+        is_on=is_overlay_option_on("shop-highlights"),
+        address=overlay_address or "",
+        work_dir=paths.scratch / "shop-watch",
+    )
+    switched_parts = {"shop-list": shop_list, "build-list": build_list, "item-card": item_card, "shop-highlights": shop_watch}
+    overlay_parts = (pickup_overlay, *switched_parts.values()) if is_overlay_possible else ()
+
+    def draw_again() -> None:
+        for part in switched_parts.values():
+            part.save_was_read()
 
     def overlay_state() -> dict[str, object]:
         enabled = enabled_reasons()
         return {
             "highlights": [{"option": OPTION_PREFIX + name, "label": label, "on": name in enabled} for name, (label, _starts_on) in REASONS.items()],
             "possible": is_overlay_possible,
-            "edge": is_overlay_possible and _has_edge(),
+            "canDraw": is_overlay_possible and _can_draw(),
             "pickupCards": {"on": is_overlay_option_on("pickup-cards"), "error": pickup_overlay.error},
             "shopList": {"on": shop_list.is_on, "error": shop_list.error},
+            "buildList": {"on": build_list.is_on, "error": build_list.error},
             "itemCard": {"on": item_card.is_on, "error": item_card.error},
+            "shopHighlights": {"on": shop_watch.is_on, "error": shop_watch.error},
         }
 
     def outdated_game() -> object | None:
@@ -490,19 +537,16 @@ def create_app(
     def set_overlay_route(request: OverlayRequest) -> dict[str, object]:
         with database_lock:
             set_option(connection, request.option, request.on)
-        if request.option == "shop-list":
-            shop_list.is_on = request.on
-            shop_list.save_was_read()
-        if request.option == "item-card":
-            item_card.is_on = request.on
-            item_card.save_was_read()
+        if part := switched_parts.get(request.option):
+            part.is_on = request.on
+        draw_again()  # a reason can change what they all show
         return overlay_state()
 
     @app.get("/api/highlights")
     def highlights_route() -> dict[str, object]:
         cards, advice = cards_and_advice()
         worn, enabled = [card for card in cards if card["place"] == "equipped"], enabled_reasons()
-        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in OWN_PLACES}
+        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in HIGHLIGHT_PLACES}
 
     @app.post("/api/overlay/example")
     def overlay_example_route() -> dict[str, object]:
