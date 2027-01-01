@@ -27,12 +27,14 @@ def main(port: int = 8765, open_window: bool = False) -> None:
     settings = AppSettings.from_env()
     window = None
     if open_window:
-        from .window import AppWindow, can_open  # needs Windows
+        from . import overlay  # needs Windows
+        from .window import AppWindow, can_open
 
         if not can_open():
             tell("Wickedly Overlay needs Microsoft WebView2 for its window. Run install.ps1 again to install it.")
             return
         window = AppWindow(address, settings.data_root / "window")
+        overlay.draw_in_window = window.draw
     wants_restart = threading.Event()
 
     def restart() -> None:

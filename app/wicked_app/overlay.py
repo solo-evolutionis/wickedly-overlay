@@ -4,8 +4,10 @@ import ctypes
 import os
 import subprocess
 import time
+import traceback
 from ctypes import wintypes
 from pathlib import Path
+from typing import Callable
 
 from PIL import Image, ImageChops, ImageGrab
 
@@ -39,6 +41,9 @@ PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+draw_in_window: Callable[[str, float, int, int], Image.Image] | None = None  # the app window sets this, see card_drawer.py
+
 WindowProcedure = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
 
@@ -265,7 +270,7 @@ def draw_card(address: str, work_dir: Path, scale: float) -> Image.Image:
 
 
 def draw_sheet(address: str, work_dir: Path, scale: float, count: int) -> list[Image.Image]:
-    """Several cards in one picture, because starting Edge takes longer than drawing."""
+    """Several cards in one picture, because one drawing is faster than twelve."""
     rows = -(-count // SHEET_COLUMNS)
     sheet = _draw_page(address, work_dir, scale, CELL_WIDTH * SHEET_COLUMNS, CELL_HEIGHT * rows + WINDOW_BORDER)
     cards = []
@@ -283,7 +288,12 @@ def _visible_part(image: Image.Image) -> Image.Image:
 
 
 def _draw_page(address: str, work_dir: Path, scale: float, width: int, height: int) -> Image.Image:
-    """Let Edge draw a page of the app as a picture with a clear background."""
+    """A page of the app as a picture with a clear background. Edge draws it when the app has no window."""
+    if draw_in_window:
+        try:
+            return draw_in_window(address, scale, width, height)
+        except Exception:  # Edge is slower, but the card still comes
+            traceback.print_exc()
     image = _draw_page_once(address, work_dir, scale, width, height)
     if image.getchannel("A").getbbox() is None:  # the first start of Edge in a new folder can give an empty picture
         image = _draw_page_once(address, work_dir, scale, width, height)

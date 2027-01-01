@@ -127,3 +127,7 @@ if (query.has("list")) {
   await showPickups();
   if (look === "last") document.body.append(el("p", { class: "pickup-more" }, cards[0] ? "No item name found on the screen. This is your last pickup." : "No item name found on the screen."));
 }
+
+await document.fonts.ready;
+await Promise.all([...document.images].map((image) => image.decode().catch(() => null)));
+document.documentElement.dataset.drawn = ""; // card_drawer.py takes the picture now

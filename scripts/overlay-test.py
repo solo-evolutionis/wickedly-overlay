@@ -13,9 +13,13 @@ import winsound
 from ctypes import wintypes
 from pathlib import Path
 
+import webview
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from app.wicked_app import overlay
+from app.wicked_app.card_drawer import CardDrawer
 from app.wicked_app.overlay import OverlayWindow, card_place, card_scale, draw_card, find_game, handle_messages, user32, window_rect
 from app.wicked_app.overlay_check import compare, is_fast_enough, read_frames
 
@@ -34,6 +38,7 @@ class FrameRecorder:
     def __init__(self, folder: Path) -> None:
         self.recording, self.table = folder / "frames.etl", folder / "frames.csv"
         self.state, self.stop_request = folder / "recorder.txt", folder / "stop"
+        folder.mkdir(parents=True, exist_ok=True)
         for path in (self.recording, self.table, self.state, self.stop_request):
             path.unlink(missing_ok=True)
 
@@ -89,6 +94,7 @@ def wait_for_game(game: int, seconds: float) -> None:
 def draw_again_and_again(address: str, scale: float, is_wanted: threading.Event) -> None:
     while is_wanted.wait():
         draw_card(address, WORK_DIR, scale)
+        time.sleep(0.5)  # far more often than the app needs, and about as often as Edge could
 
 
 def main() -> None:
@@ -98,10 +104,26 @@ def main() -> None:
     parser.add_argument("--measure", action="store_true", help="measure the frame rate with and without the card")
     parser.add_argument("--draw", action="store_true", help="also draw the card again and again while it is shown, with --measure")
     arguments = parser.parse_args()
-
     game = find_game()
     if game is None:
         raise SystemExit("Start the game first.")
+
+    # The app draws its cards in its own WebView2, so the test does the same.
+    window = webview.create_window("Overlay test", arguments.address, x=-4000, y=0, focus=False)
+    overlay.draw_in_window = CardDrawer(window).draw
+    webview.start(run_and_close, (arguments, game, window), gui="edgechromium")
+
+
+def run_and_close(arguments: argparse.Namespace, game: int, window: webview.Window) -> None:
+    try:
+        run(arguments, game)
+    except SystemExit as reason:
+        print(reason)
+    finally:
+        window.destroy()
+
+
+def run(arguments: argparse.Namespace, game: int) -> None:
     game_process = wintypes.DWORD()
     user32.GetWindowThreadProcessId(game, ctypes.byref(game_process))
     try:

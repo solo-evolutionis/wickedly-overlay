@@ -29,7 +29,7 @@ export function startPage(store) {
       { class: "start-steps" },
       gameCheck(store),
       saveCheck(store),
-      overlay.possible && check(overlay.edge ? "done" : "missing", "Microsoft Edge", overlay.edge ? "Edge draws the cards over the game." : "Install Edge to see cards over the game. The rest of the app works without it."),
+      overlay.possible && !overlay.canDraw && check("missing", "Microsoft Edge", "Install Edge to see cards over the game. The rest of the app works without it."),
     ),
   );
 }

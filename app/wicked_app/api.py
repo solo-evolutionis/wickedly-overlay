@@ -134,10 +134,10 @@ def _content_disposition_filename(content_disposition: str) -> str:
     return params.get("filename", "")
 
 
-def _has_edge() -> bool:
-    from .overlay import EDGE_PATHS  # needs Windows
+def _can_draw() -> bool:
+    from . import overlay  # needs Windows
 
-    return any(path.is_file() for path in EDGE_PATHS)
+    return overlay.draw_in_window is not None or any(path.is_file() for path in overlay.EDGE_PATHS)
 
 
 def create_app(
@@ -420,7 +420,7 @@ def create_app(
         return {
             "highlights": [{"option": OPTION_PREFIX + name, "label": label, "on": name in enabled} for name, (label, _starts_on) in REASONS.items()],
             "possible": is_overlay_possible,
-            "edge": is_overlay_possible and _has_edge(),
+            "canDraw": is_overlay_possible and _can_draw(),
             "pickupCards": {"on": is_overlay_option_on("pickup-cards"), "error": pickup_overlay.error},
             "shopList": {"on": shop_list.is_on, "error": shop_list.error},
             "itemCard": {"on": item_card.is_on, "error": item_card.error},
