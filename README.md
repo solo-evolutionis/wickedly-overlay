@@ -66,7 +66,7 @@ The app is in English. To read the screen, it needs the game in English too.
 ## Your game and your data
 
 - **It only reads.** The app never changes the game or your saves. It reads the files of the game, a copy of your save and pictures of the game window. It does not touch the memory of the game and does not press keys for you.
-- **Your data stays on your PC.** There is no account, and the app sends nothing about you. It uses the internet only to get its own updates from GitHub.
+- **Your data stays on your PC.** There is no account, and the app sends nothing about you. It uses the internet only for its own updates: the app from GitHub, and the Python packages that it needs from PyPI.
 - **It is unofficial.** This is a fan project, not connected to Moon Studios. Use it at your own risk.
 - **No game files are in this repository.** The app takes names, values and pictures from your own installed game.
 
