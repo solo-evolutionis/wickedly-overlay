@@ -4,8 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.wicked_app.api import create_app
-from app.wicked_app.builds import build_advice
-from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress
+from app.wicked_app.builds import TRAIT_NAMES, build_advice
+from app.wicked_app.database import connect_database, replace_character_classes, replace_class_progress, set_known_value
 from app.wicked_app.equipment import SLOT_FLAGS
 from app.wicked_app.item_card import ItemCard
 from app.wicked_app.key_lists import KeyList
@@ -232,6 +232,12 @@ def test_class_progress_joins_the_game_and_the_save(tmp_path: Path):
 
     assert (frost["name"], frost["points"], frost["earned"]) == ("Frost Mage", 245, 895)
     assert frost["traits"][0]["name"] == "Glacial Echo"
+
+    client.post("/api/builds", json={"name": "Frost", "traits": [{"id": "1", "name": "Glacial Echo"}]})
+    set_known_value(connection, TRAIT_NAMES, {"frostmageReworkTraitGlacialEcho": "Veil of Rime"})
+    answer = client.get("/api/builds").json()
+
+    assert answer["classes"][0]["traits"][0]["name"] == answer["builds"][0]["traits"][0]["name"] == "Veil of Rime"
     assert [entry["unlocked"] for entry in (*frost["traits"], *frost["runes"])] == [True, False]
 
 

@@ -6,6 +6,7 @@ from collections import Counter
 from itertools import chain
 from typing import Any, Collection, Iterable
 
+from .database import known_value
 from .donors import EMBER, choose_donors, donor_note, find_donors, has_rarity, is_for_now, transfer_problem
 from .equipment import HAVE, LATER, NOW, tier
 from .item_sources import ItemSources
@@ -26,6 +27,7 @@ SLOT_NAMES = {
     "offhand": "Off-hand",
 }
 GEM_COST_NOTE = "It costs 50 copper."
+TRAIT_NAMES = "trait-names"
 
 
 def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -42,10 +44,13 @@ def list_builds(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     ]
 
 
-def name_effects(builds: list[dict[str, Any]], labels: dict[str, Any]) -> None:
-    """A saved build keeps the name that an enchantment had then. Show the name of today."""
+def name_parts(builds: list[dict[str, Any]], labels: dict[str, Any], classes: list[dict[str, Any]]) -> None:
+    """A saved build keeps the name that an enchantment or a trait had then. Show the name of today."""
     for effect in (effect for build in builds for piece in build["pieces"] for effect in piece["effects"]):
         effect["label"] = labels.get(effect["key"], effect["label"])
+    names = {trait["id"]: trait["name"] for source in classes for trait in source["traits"]}
+    for trait in (trait for build in builds for trait in build["traits"]):
+        trait["name"] = names.get(trait["id"], trait["name"])
 
 
 def save_build(
@@ -74,8 +79,8 @@ def delete_build(connection: sqlite3.Connection, build_id: int) -> None:
     connection.commit()
 
 
-def trait_name(asset_name: str) -> str:
-    return readable_name(asset_name.rpartition("Trait")[2])
+def trait_name(asset_name: str, names: dict[str, str]) -> str:
+    return names.get(asset_name) or readable_name(asset_name.rpartition("Trait")[2])
 
 
 def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
@@ -84,13 +89,14 @@ def class_progress(connection: sqlite3.Connection) -> list[dict[str, Any]]:
         for row in connection.execute("select display_name, raw_identifiers from catalogue_items where record_type = 'rune'")
         for identifier in json.loads(row["raw_identifiers"])
     }
+    trait_names = known_value(connection, TRAIT_NAMES) or {}
     progress = {row["number"]: row for row in connection.execute("select * from class_progress")}
 
     def unlocks(entries: str, unlocked: set[str]) -> list[dict[str, Any]]:
         return [
             {
                 "id": str(guid),
-                "name": rune_names.get(str(guid)) or trait_name(name),
+                "name": rune_names.get(str(guid)) or trait_name(name, trait_names),
                 "cost": cost,
                 "unlocked": str(guid) in unlocked,
             }

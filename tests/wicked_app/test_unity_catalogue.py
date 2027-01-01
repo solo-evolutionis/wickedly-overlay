@@ -9,6 +9,7 @@ from app.wicked_app.unity_catalogue import (
     normalize_unity_item_record,
     normalize_unity_modifier_record,
     place_in_canvas,
+    read_trait_names,
 )
 
 
@@ -150,6 +151,17 @@ def test_normalize_unity_item_record_maps_missing_local_item_classes_to_existing
 
         assert item["record_type"] == "item"
         assert item["category_slug"] == expected_category
+
+
+def test_a_class_trait_has_the_name_that_the_game_shows():
+    messages = {
+        1: {"Id": "classes.knight.oathV2TraitRebuke.Description", "English": "Deal more damage."},
+        2: {"Id": "classes.knight.oathV2TraitRebuke.Name", "English": "Suppress"},
+        3: {"Id": "classes.knight.traitDigIn.Description", "English": "Stand still."},
+    }
+    modifiers = [{"m_Name": f"knightTrait{name}Modifier", "DescriptionData": {"Description": {"m_PathID": text}}} for name, text in (("Rebuke", 1), ("DigIn", 3))]
+
+    assert read_trait_names(modifiers, messages) == {"knightTraitRebuke": "Suppress"}
 
 
 def test_normalize_unity_modifier_record_builds_selectable_enhancement():

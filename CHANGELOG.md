@@ -40,6 +40,7 @@
 - A build can ask for the plagued enchantments of the game. Before, the list for a plagued item had old traits such as Durable, and a planner link lost its plagued enchantments. A drawback is no longer a wish. A saved build keeps what it has.
 - The switches for the two build reasons now work in **Next stop** and the F7 list too. A donor in a shop follows the donor switch.
 - Two items with the same name, such as the two Armor Shards, each have their own picture.
+- Class traits have the name that the game shows, such as Suppress. Before, some had an old name from the game files, such as Rebuke. The app reads the game once more by itself for this.
 - The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
 
 ## 1.1.0 (2027-01-01)

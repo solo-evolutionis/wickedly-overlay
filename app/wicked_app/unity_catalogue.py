@@ -72,6 +72,7 @@ class UnityCatalogueResult:
     activity_names: dict[int, str] = field(default_factory=dict)
     activities: dict[int, dict[str, str | None]] = field(default_factory=dict)
     class_names: dict[int, str] = field(default_factory=dict)
+    trait_names: dict[str, str] = field(default_factory=dict)
 
 
 def _ref_path_id(value: Any) -> int | None:
@@ -344,6 +345,18 @@ def read_activities(
     return activities
 
 
+def read_trait_names(modifiers: list[dict[str, Any]], messages: dict[int, dict[str, Any]]) -> dict[str, str]:
+    """The name on the screen of each class trait, per name in the files. Its modifier points to the description, and the name stands next to that."""
+    texts = {message.get("Id"): clean_localized_template(str(message.get("English") or "")) for message in messages.values()}
+    names = {}
+    for tree in modifiers:
+        modifier, description = str(tree.get("m_Name") or ""), _message(messages, _ref_path_id(tree.get("DescriptionData", {}).get("Description")))
+        name = texts.get(f"{str(description.get('Id') or '').removesuffix('.Description')}.Name")
+        if name and "Trait" in modifier:
+            names[modifier.removesuffix("Modifier")] = name
+    return names
+
+
 def extract_unity_qdb_catalogue(
     bundle_dir: Path,
     *,
@@ -412,6 +425,7 @@ def _read_records(
         if short_class in CHARACTER_CLASS_CLASSES and guid_value:
             class_names[int(guid_value)] = str(tree.get("m_Name") or "").strip()
 
+    trait_names = read_trait_names([tree for short_class, tree in game_records if short_class in MODIFIER_CLASSES], messages)
     records: list[dict[str, object]] = []
     seen_ids: set[str] = set()
     picture_names: dict[str, int | None] = {}
@@ -443,4 +457,4 @@ def _read_records(
         seen_ids.add(catalogue_id)
         records.append(record)
 
-    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, activities, class_names)
+    return UnityCatalogueResult(tuple(records), tuple(gaps), modifier_templates, activity_names, activities, class_names, trait_names)

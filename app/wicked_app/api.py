@@ -52,7 +52,7 @@ from .settings import AppSettings, project_root
 from .screen_watch import ON_SCREENS, ScreenWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build, wearable_items
+from .builds import TRAIT_NAMES, activate_build, build_advice, class_progress, delete_build, list_builds, name_parts, save_build, wearable_items
 from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
 from .game_rules import REQUIRED_LEVEL, GameRules, add_game_rules, read_game_rules
@@ -120,7 +120,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 10  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 11  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -265,7 +265,7 @@ def create_app(
     def builds_payload(cards: list[dict[str, Any]]) -> dict[str, Any]:
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
-        name_effects(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)))
+        name_parts(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)), classes)
         active = next((build for build in builds if build["active"]), None)
         wearable = {build["id"]: wearable_items(build, cards) for build in builds}
         protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
@@ -354,6 +354,7 @@ def create_app(
         replace_merchant_sources(writer, result.activity_names, rules.trade_costs, rules.first_talks)
         replace_activities(writer, result.activities)
         replace_character_classes(writer, result.class_names, rules.character_classes)
+        set_known_value(writer, TRAIT_NAMES, result.trait_names)
         game_build = installed_build_number(app_settings.game_install)
         replace_item_sources(writer, source_rows(rules, items, result.activity_names, game_build))
         set_known_value(writer, REQUIRED_LEVEL, rules.curves.get(REQUIRED_LEVEL))

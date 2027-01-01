@@ -41,6 +41,7 @@ SAME_ITEM = 0.82
 SAME_SHOP = 0.6
 SHOP_LEAD = 0.1  # how much better the shop must fit than the next one
 LEAST_KNOWN = 0.5
+LEAST_TAB = 3  # letters; a class has a button to unequip too, but no name of a bag tab
 LEAST_ITEMS = 2  # enough to know a shop whose other items were just sold
 SAME_BUTTON = 0.85  # the text reader can miss a letter, but "equip" is not "unequip"
 SAME_TAB = 0.7
@@ -64,7 +65,7 @@ class ItemGrid(NamedTuple):
 
 
 class ScreenLayout(NamedTuple):
-    """One screen of the game that shows items. One of its buttons is in the line at the bottom left, and on no other screen."""
+    """One screen of the game that shows items. Above the bag stands the name of its tab, and one of its buttons is in the line at the bottom left."""
 
     buttons: tuple[str, ...]
     grids: tuple[ItemGrid, ...]
@@ -117,13 +118,18 @@ def text_picture(bag_tab: Image.Image, buttons: Image.Image) -> Image.Image:
     return joined
 
 
-def read_layout(lines: Iterable[Line]) -> tuple[ScreenLayout | None, str | None]:
-    """The open screen and the open tab of the bag, from the lines in the text picture. None for what the app does not know."""
+def read_layout(lines: Iterable[Line], open_layout: ScreenLayout | None = None) -> tuple[ScreenLayout | None, str | None]:
+    """The open screen and the open tab of the bag, from the lines in the text picture. None for what the app does not know.
+
+    An empty slot can have no button. Then the screen that was open is still open.
+    """
     border = (BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM
     lines = [(text.casefold(), top) for text, _left, top, _height in lines]
     buttons = re.findall(r"[a-z]+", " ".join(text for text, top in lines if top >= border))
     tab = re.sub(r"[^a-z]", "", "".join(text for text, top in lines if top < border).replace("0", "o"))
-    layout = next((layout for layout in LAYOUTS if any(get_close_matches(button, buttons, 1, SAME_BUTTON) for button in layout.buttons)), None)
+    if len(tab) < LEAST_TAB:
+        return None, None
+    layout = next((layout for layout in LAYOUTS if any(get_close_matches(button, buttons, 1, SAME_BUTTON) for button in layout.buttons)), open_layout)
     return layout, next(iter(get_close_matches(tab, BAG_TABS, 1, SAME_TAB)), None)
 
 

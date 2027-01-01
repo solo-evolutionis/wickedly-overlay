@@ -225,10 +225,23 @@ BOTTOM = round((BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM) + 20
         ("EQUIPMENT", "EQUIP CLOSE DISCARD", (None, "equipment")),
         ("EQUIPMENT", "CRAFT CLOSE", (None, "equipment")),
         ("BUYBACK", "", (None, None)),
+        ("", "EQUIP / UNEQUIP ESC BACK", (None, None)),
     ],
 )
 def test_the_words_say_which_screen_and_bag_tab_are_open(tab, buttons, expected):
     assert read_layout([(tab, 0, 10, 20), (buttons, 0, BOTTOM, 20)]) == expected
+
+
+@pytest.mark.parametrize(
+    ("tab", "buttons", "expected"),
+    [
+        ("EQUIPMENT", "CLOSE", (INVENTORY, "equipment")),
+        ("EQUIPMENT", "TRANSFER CLOSE DEPOSIT SIMILAR", (CHEST, "equipment")),
+        ("", "UNLOCK BACK", (None, None)),
+    ],
+)
+def test_an_empty_slot_does_not_close_the_screen(tab, buttons, expected):
+    assert read_layout([(tab, 0, 10, 20), (buttons, 0, BOTTOM, 20)], INVENTORY) == expected
 
 
 def test_both_texts_are_in_one_picture():

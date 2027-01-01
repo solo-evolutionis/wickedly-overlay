@@ -115,15 +115,18 @@ class ScreenWatch:
         from . import overlay  # needs Windows
 
         overlay.use_real_pixels()
+        is_open = False
         while not self._is_stopped:
-            seconds = LOOK_SECONDS
+            seconds, was_open, is_open = LOOK_SECONDS, is_open, False
             try:
                 is_needed = self.is_on or self._owners.is_list_open()  # a list has another place on these screens
-                if is_needed and overlay.is_game_in_front() and self.look(overlay):
+                is_open = is_needed and overlay.is_game_in_front() and self.look(overlay)
+                if is_open:
                     seconds = LOOK_SECONDS_ON_SCREEN
                 else:
                     self.hide()
-                    self._owners.set_lists_place(LISTS)
+                    if not was_open:  # one look that reads the text wrong must not move an open list
+                        self._owners.set_lists_place(LISTS)
             except Exception as error:  # the next look must get a new chance
                 traceback.print_exc()
                 self.error = f"The items on the screen could not be read. ({error})"
@@ -182,7 +185,7 @@ class ScreenWatch:
         picture = text_picture(*(overlay.copy_screen(part_of_screen(game, part)) for part in (BAG_TAB, BUTTONS)))
         if self._text and _is_same(self._text[0], picture, (0, 0, *picture.size), TEXT_PARTS):
             return self._text[1]
-        found = read_layout(self._reader.read(picture))
+        found = read_layout(self._reader.read(picture), self._layout)
         self._text = (picture, found) if all(found) else None
         return found
 

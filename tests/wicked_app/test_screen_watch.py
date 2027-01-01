@@ -381,6 +381,30 @@ def test_the_marks_at_lines_are_outside_the_part_that_is_compared(scale):
     assert marks.crop((round(left), 0, round(right), marks.height)).getbbox() is None
 
 
+def test_an_open_list_moves_only_when_two_looks_say_the_screen_is_closed(monkeypatch):
+    places, looks = [], iter([True, False, True, False, False])
+    watch = ScreenWatch(
+        read_cards=None, read_keys=None, reader=None, owners=SimpleNamespace(set_lists_place=places.append), assets=None, is_on=True, address="", work_dir=None
+    )
+
+    def look(_overlay):
+        is_open = next(looks)
+        places.append(is_open)
+        return is_open
+
+    def wait(_overlay, _seconds):
+        if len([place for place in places if isinstance(place, bool)]) == 5:
+            watch.stop()
+
+    monkeypatch.setattr(watch, "look", look)
+    monkeypatch.setattr(watch, "_wait", wait)
+    game = {"use_real_pixels": lambda: None, "is_game_in_front": lambda: True, "handle_messages": lambda: None}
+    monkeypatch.setattr("app.wicked_app.overlay", SimpleNamespace(**game), raising=False)
+    watch._loop()
+
+    assert places == [True, False, True, False, False, LISTS]
+
+
 def test_an_unknown_merchant_leaves_the_marks_in_the_bag(game):
     game.merchant, game.bag = None, {4: [AXE]}
     game.look()
