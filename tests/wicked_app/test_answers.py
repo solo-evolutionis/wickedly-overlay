@@ -11,9 +11,12 @@ def _effect(key, score=30, **changes):
     return {**effect, "fits": sum(SLOT_FLAGS.values()), "group": 0, "kind": 0, **changes}
 
 
+SHOP_FACTS = {"merchant": "Mira", "price": [], "stockLevel": 3, "shopLevel": 2}
+
+
 def _card(name, *effects, **changes):
     card = {"id": name, "key": name, "catalogueId": f"item:{name}", "name": name, "slot": "helmet", "type": "Helmet", "gear": True, "place": "bag", "rarity": "magical", "level": 3}
-    return {**card, "quantity": 1, "owned": 0, "exalted": False, "gemSlots": 0, "gems": [], "runes": [], "rollWord": "", "effects": list(effects), **changes}
+    return {**card, "quantity": 1, "owned": 0, "exalted": False, "gemSlots": 0, "gems": [], "runes": [], "rollWord": "", "effects": list(effects), **SHOP_FACTS, **changes}
 
 
 def _piece(slot, *effects, **changes):

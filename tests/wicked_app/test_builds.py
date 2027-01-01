@@ -147,8 +147,8 @@ def test_shop_verdicts_say_buy_trade_or_wait():
         _card("plain ring", slot="ring", place="equipped"),
         _card("good ring", slot="ring", place="shop", effects=[_effect("health")]),
         _card("useless ring", slot="ring", place="shop"),
-        _card("bow", slot="bow", place="trade", affordable=True),
-        _card("shield", slot="shield", place="later"),
+        _card("bow", slot="bow", place="trade", affordable=True, merchant="Finley", price=[]),
+        _card("shield", slot="shield", place="later", merchant="Filmore", stockLevel=3, shopLevel=2),
     ]
 
     verdicts = _advice(pieces, cards)["cards"]
@@ -175,7 +175,7 @@ def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
 
     assert [gem["status"] for gem in needs["gems"]] == ["have", "missing"]
     assert [rune["status"] for rune in needs["runes"]] == ["missing", "have"]
-    assert needs["runes"][0]["note"] == "Stormbringer class, 100 points. You have 50"
+    assert needs["runes"][0]["note"] == "Stormbringer class rune, 100 points. You have 50."
     assert needs["base"]["note"] == "The build uses 2 gems, but this copy has 1 gem slot."
 
 

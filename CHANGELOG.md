@@ -4,6 +4,10 @@
 
 ### New
 
+- **Next steps**: **F8**, **Builds** and **Next stop** start with at most three things to do for your build, such as a trade, a shop level or class points. What you can do now comes first. Each step says what to do, where, and for which item.
+- A missing item, gem or rune of your build says where it comes from: a trade, a chest, a shop level, a class, a weapon or random loot. If the app does not know it, it says so. The app reads the game once more by itself for this.
+- The best item to wear until you have the right one is next to the steps.
+- An item shows the level that you need to wear it, when the app is sure of it. An item above your level says "Keep" and not "Wear".
 - Everything over the game has a fixed place: lists at the left, the item card at the right, pickups at the bottom right. Nothing is higher than its place. What does not fit is counted.
 - Both sticks of a controller step through the shops, your build and closed. A list that is off is left out.
 - Each list shows the keys **F7**, **F8** and **F9** at the bottom, without the ones that are off.

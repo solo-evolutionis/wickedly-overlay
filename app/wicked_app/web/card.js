@@ -112,8 +112,15 @@ export function itemTile(card, onselect) {
   );
 }
 
+function levelFact({ requiredLevel, heroLevel }) {
+  const needed = requiredLevel ? `Required level ${requiredLevel}` : "";
+  const tooLow = heroLevel ? `Your level is ${heroLevel}, too low for this item` : "";
+  return [needed, tooLow].filter(Boolean).join(". ");
+}
+
 function gearFacts(card) {
   return [
+    levelFact(card),
     card.gems?.length && `Gems: ${card.gems.join(", ")}`,
     card.gemSlots > (card.gems?.length ?? 0) && plural(card.gemSlots - (card.gems?.length ?? 0), "free gem slot"),
     card.runes?.length && `Runes: ${card.runes.join(", ")}`,
@@ -154,6 +161,21 @@ export function effectLine(effect) {
       detail && el("small", {}, detail),
     ),
   );
+}
+
+export const stepPiece = ({ name, piece }) => (piece && piece !== name ? `For ${piece}` : "");
+
+// Python chooses the steps. Every page shows them in this way.
+export function nextSteps({ steps, wearNow }, onselect) {
+  const step = (title, detail, where, cardId) => {
+    const card = cardOf(cardId);
+    return el("li", { class: "need" }, el("div", { class: "need-line" }, el("div", {}, title), detail && el("strong", {}, detail)), el("p", { class: "group-note" }, where), card && itemRow(card, onselect));
+  };
+  const list = (title, rows) => rows.length > 0 && el("section", { class: "group" }, el("h2", {}, title), el("ul", { class: "needs" }, rows));
+  return [
+    list("Next steps", steps.map((entry) => step(`${entry.action}: ${entry.name}`, stepPiece(entry), entry.where, entry.cardId))),
+    list("Wear until then", wearNow.map(({ cardId, note }) => step(cardOf(cardId).name, "", `${note}.`, cardId))),
+  ].filter(Boolean);
 }
 
 export function itemPanel(card, extra = null) {

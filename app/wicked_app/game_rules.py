@@ -11,6 +11,7 @@ import msgpack
 import zstandard
 
 from .game_build import GAME_DATA_DIR, find_save_dictionary
+from .loot_records import LootRecords, linked_id
 
 
 RULES_HEADER_SIZE = 1 << 20
@@ -26,6 +27,7 @@ FLAT_ITEM_STATS = {12}
 FLAT_SCALE, POISE_SCALE, PERCENT_SCALE = 1, 10, 100
 ITEM_STAT_MODIFIER = bytes.fromhex("3c643c6d")
 FLAT_AMOUNT = bytes.fromhex("37c023")
+REQUIRED_LEVEL, ITEM_LEVEL, TIER = CURVES = ("LevelRequirementsScalingCurve", "ItemUpgradeLevelProgressionCurve", "TierProgressionCurve")
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,8 @@ class GameRules:
     enchantment_limits: dict[int, dict[str, Any]] = field(default_factory=dict)
     character_classes: dict[int, dict[str, Any]] = field(default_factory=dict)
     first_talks: dict[int, list[list[int]]] = field(default_factory=dict)
+    curves: dict[str, list[list[float]]] = field(default_factory=dict)
+    loot: LootRecords | None = None
 
 
 def value_at_level(curve: list[Any] | tuple[Any, ...], level: int) -> float:
@@ -99,9 +103,18 @@ def parse_game_rules(stream: Any) -> GameRules:
     character_classes: dict[int, dict[str, Any]] = {}
     level_limits: dict[str, list[list[float]]] = {}
     first_talks: dict[int, list[list[int]]] = {}
+    curves: dict[str, list[list[float]]] = {}
+    loot: LootRecords | None = LootRecords()
     for _ in range(unpacker.read_array_header()):
         _type_id, record = unpacker.unpack()
         guid = record.get("Identifier", {}).get("Guid", {}).get("Value")
+        try:
+            if loot:
+                loot.add(guid, record)
+        except Exception as error:  # a new game build can change these records; the enchantment values still work
+            print(f"Where items come from could not be read from quantumDatabase.bin ({error!r})")
+            loot = None
+        curves.update({name: [list(point) for point in _curve_points(record[name])] for name in CURVES if name in record})
         if "ModifierDataRef" in record and "DropLevel" in record:
             enchantments[guid] = record
         elif isinstance(record.get("Modifiers"), list):
@@ -109,7 +122,7 @@ def parse_game_rules(stream: Any) -> GameRules:
         elif record.get("HandType") in TWO_HANDED_HAND_TYPES:
             two_handed_items.add(guid)
         elif "Cost" in record and "RewardItem" in record:
-            trade_costs[guid] = [[_linked_id(cost["RequiredItem"]), cost["RequiredItemCount"]] for cost in record["Cost"]]
+            trade_costs[guid] = [[linked_id(cost["RequiredItem"]), cost["RequiredItemCount"]] for cost in record["Cost"]]
         elif "ItemLevelToEnchantmentsLevelMax" in record:
             level_limits = {
                 "min": [list(point) for point in _curve_points(record["ItemLevelToEnchantmentsLevelMin"])],
@@ -118,14 +131,14 @@ def parse_game_rules(stream: Any) -> GameRules:
         elif "Traits" in record and "Runes" in record:
             character_classes[guid] = {
                 "number": record["Class"],
-                "traits": [[_linked_id(entry["Trait"]), entry["Cost"]] for entry in record["Traits"]],
-                "runes": [[_linked_id(entry["Rune"]), entry["Cost"]] for entry in record["Runes"]],
+                "traits": [[linked_id(entry["Trait"]), entry["Cost"]] for entry in record["Traits"]],
+                "runes": [[linked_id(entry["Rune"]), entry["Cost"]] for entry in record["Runes"]],
             }
         elif "Intro" in record and "InteractionData" in record:
             for activity in _restock_activities(record):
                 first_talks.setdefault(activity, []).extend(_first_talks(record))
 
-    enchantment_modifiers = {guid: _linked_id(record["ModifierDataRef"]) for guid, record in enchantments.items()}
+    enchantment_modifiers = {guid: linked_id(record["ModifierDataRef"]) for guid, record in enchantments.items()}
     modifier_values = {
         guid: EnchantmentValues(*found)
         for guid, entries in modifiers.items()
@@ -153,6 +166,8 @@ def parse_game_rules(stream: Any) -> GameRules:
         },
         character_classes=character_classes,
         first_talks={activity: talks for activity, talks in first_talks.items() if talks},
+        curves=curves,
+        loot=loot,
     )
 
 
@@ -264,7 +279,7 @@ def _first_values(
         amount_type, amount_data = amount
         curve = _curve(amount_data.get("ScalingData"))
         return _shown_values(curve, FLAT_SCALE if amount_type.startswith(FLAT_AMOUNT) else PERCENT_SCALE)
-    linked = modifiers.get(_linked_id(effect.get("ModifierRef"))) or []
+    linked = modifiers.get(linked_id(effect.get("ModifierRef"))) or []
     # A linked modifier with several effects does not say which one the text shows.
     return _first_values(linked, modifiers, follow_link=False) if follow_link and len(linked) == 1 else None
 
@@ -306,7 +321,3 @@ def _curve_points(curve: Any) -> list[tuple[float, float]]:
         (level / FIXED_POINT_ONE, value / FIXED_POINT_ONE)
         for level, value in CURVE_POINT.iter_unpack(keys[CURVE_HEADER_SIZE:])
     ]
-
-
-def _linked_id(reference: Any) -> int | None:
-    return ((reference or {}).get("Id") or {}).get("Value")

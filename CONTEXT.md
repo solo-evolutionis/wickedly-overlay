@@ -59,6 +59,18 @@ _Avoid_: Verdict, recommendation
 **Wear**:
 The item is for your build as it is, for good or until you have the item that the build names.
 
+**Next step**:
+One of at most three things to do first for your build. What you can do now comes before what is one action away.
+_Avoid_: Task, quest
+
+**Source**:
+Where an item, gem or rune comes from in the game, such as a trade, a chest or a shop level. The app shows the best one that it knows for sure.
+_Avoid_: Drop location
+
+**Required level**:
+The level that you need to wear an item.
+_Avoid_: Item level (the level of the item itself)
+
 **Donor**:
 An item with an enchantment that your build wants on another item. Moving it destroys the donor.
 

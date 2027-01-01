@@ -64,6 +64,8 @@ SOLD_HAT = {"id": "hat", "key": "hat", "name": "Hat", "image": None, "rarity": "
 BUILD = {"name": "Storm", "traits": [{"id": "1", "name": "Conductor"}, {"id": "2", "name": "Insulated"}]}
 CLASSES = [{"traits": [{"id": "1", "unlocked": True}, {"id": "2", "unlocked": False}]}]
 ADVICE = {
+    "steps": [{"action": "Buy", "name": "Hat", "where": "Anna sells it now.", "piece": "Any helmet", "cardId": "hat"}],
+    "wearNow": [],
     "pieces": [
         {
             "name": "Any helmet",
@@ -99,8 +101,11 @@ def _build_content(change=lambda build, advice, cards, classes, answers: None) -
         lambda build, advice, cards, classes, answers: cards[0].update(merchant="Bob"),
         lambda build, advice, cards, classes, answers: build.update(name="Tank"),
         lambda build, advice, cards, classes, answers: classes[0]["traits"][1].update(unlocked=True),
+        lambda build, advice, cards, classes, answers: advice["steps"][0].update(where="Bob sells it now."),
+        lambda build, advice, cards, classes, answers: advice["wearNow"].append({"cardId": "hat", "note": "Wear it"}),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0]["base"].update(status="missing", note="Source not known."),
     ],
-    ids=["need", "word", "count", "ember", "merchant", "build", "trait"],
+    ids=["need", "word", "count", "ember", "merchant", "build", "trait", "step", "wear", "source"],
 )
 def test_the_build_list_is_drawn_again_when_it_looks_different(change):
     assert _build_content(change) != _build_content()

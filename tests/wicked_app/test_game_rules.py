@@ -276,3 +276,14 @@ def test_the_level_limit_is_stored_with_each_enchantment():
     rules = parse_game_rules(io.BytesIO(msgpack.packb([enchantment, limit])))
 
     assert rules.enchantment_limits[1]["levelLimits"] == {"min": [[1, 0], [30, 5]], "max": [[1, 3], [35, 10]]}
+
+
+def test_records_that_changed_leave_out_the_sources_but_keep_the_values():
+    records = msgpack.unpackb(_database([_stat(86, 0, (0, 0.3), (10, 0.5))]), strict_map_key=False)
+    curve = _record(50, LevelRequirementsScalingCurve=_scaling((1, 1), (4, 8))["Scaling"])
+
+    changed = parse_game_rules(io.BytesIO(msgpack.packb([*records, curve, _record(51, LootEntries=[{}])])))
+
+    assert changed.loot is None
+    assert changed.enchantments[1].curve == ((0, 30), (10, 50))
+    assert changed.curves == {"LevelRequirementsScalingCurve": [[1, 1], [4, 8]]}

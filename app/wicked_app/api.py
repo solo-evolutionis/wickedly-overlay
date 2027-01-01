@@ -26,8 +26,11 @@ from .database import (
     connect_database,
     initialize_database,
     upsert_catalogue_item,
+    item_sources,
     replace_character_classes,
+    replace_item_sources,
     replace_merchant_sources,
+    set_known_value,
 )
 from .local_only import LocalOnly
 from .lookup import enchantment_labels, lookup
@@ -52,7 +55,8 @@ from .updates import Updates
 from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build, wearable_items
 from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
-from .game_rules import add_game_rules, read_game_rules
+from .game_rules import REQUIRED_LEVEL, GameRules, add_game_rules, read_game_rules
+from .item_sources import ItemSources, source_rows
 from .highlights import OPTION_PREFIX, REASONS, item_answers
 from .item_card import ItemCard, ScreenReader
 from .key_lists import KeyList, ListSteps, build_list_content, shop_list_content
@@ -117,7 +121,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 7  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 8  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -266,7 +270,8 @@ def create_app(
         active = next((build for build in builds if build["active"]), None)
         wearable = {build["id"]: wearable_items(build, cards) for build in builds}
         protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
-        advice = build_advice(active, cards, classes, protected) if active else None
+        sources = ItemSources(_cached_db_payload("item-sources", (), lambda: item_sources(connection)), cards)
+        advice = build_advice(active, cards, classes, protected, sources) if active else None
         answers = item_answers(cards, advice, enabled_reasons())
         if advice:
             del advice["cards"]
@@ -336,10 +341,10 @@ def create_app(
 
         updates.progress = "Step 2 of 3: enchantment values"
         items = result.items
-        rules = None
+        rules = GameRules()
         try:
-            if rules := read_game_rules(app_settings.game_install):
-                items = add_game_rules(items, rules, result.modifier_templates)
+            if found := read_game_rules(app_settings.game_install):
+                items, rules = add_game_rules(items, found, result.modifier_templates), found
         except Exception as error:  # a new game build can change the format; names and pictures still work
             print(f"Enchantment values could not be read from quantumDatabase.bin ({error})")
 
@@ -347,10 +352,13 @@ def create_app(
         clear_game_catalogue_snapshot(writer)
         for item in items:
             upsert_catalogue_item(writer, item)
-        replace_merchant_sources(writer, result.activity_names, rules.trade_costs if rules else {}, rules.first_talks if rules else {})
+        replace_merchant_sources(writer, result.activity_names, rules.trade_costs, rules.first_talks)
         replace_activities(writer, result.activities)
-        replace_character_classes(writer, result.class_names, rules.character_classes if rules else {})
-        record_game_build(writer, "catalogue", installed_build_number(app_settings.game_install))
+        replace_character_classes(writer, result.class_names, rules.character_classes)
+        game_build = installed_build_number(app_settings.game_install)
+        replace_item_sources(writer, source_rows(rules, items, result.activity_names, game_build))
+        set_known_value(writer, REQUIRED_LEVEL, rules.curves.get(REQUIRED_LEVEL))
+        record_game_build(writer, "catalogue", game_build)
         record_game_build(writer, "catalogue-format", CATALOGUE_FORMAT)
         return len(items)
 

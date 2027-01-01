@@ -12,15 +12,18 @@ from .database import (
     EQUIPMENT_ITEM_CATEGORIES,
     _clean_modifier_display_name,
     _modifier_quality_score,
+    known_value,
     list_owned_items,
     show_numbers_as_x,
 )
 from .equipment import slot_of
+from .game_rules import REQUIRED_LEVEL, value_at_level
 from .game_ui import face_file_name
 from .item_history import OWNED_KINDS, first_seen_times, item_key
 from .merchants import VENDOR_BUYBACK, VENDOR_STOCK, VENDOR_TRADE
 from .owned_display import _build_modifier_display, _format_numeric
 from .rolls import item_word, judge_score, judge_step
+from .save_import import HERO_LEVEL
 
 
 REWARD = "generated_activity_reward"
@@ -48,12 +51,14 @@ def player_items(connection: sqlite3.Connection) -> dict[str, object]:
             held[item["raw_fields"].get("asset_guid")] += item.get("quantity") or 1
             copies[item["catalogue_id"]] += 1
     first_seen = first_seen_times(connection)
+    level_curve, hero_level = known_value(connection, REQUIRED_LEVEL), known_value(connection, HERO_LEVEL)
     cards = []
     for item in items:
         card = item_card(item, item_types.get(item["catalogue_id"]), limits, names, activities)
         card["key"] = item_key(item["source_kind"], item["raw_fields"]) or item["owned_id"]
         card["newAt"] = first_seen.get(card["key"])
         card["owned"] = copies[item["catalogue_id"]]
+        card.update(required_level(card["slot"], item["raw_fields"].get("creationLevel"), level_curve, hero_level))
         if card["place"] == "trade":
             card["price"] = [{**cost, "held": held[cost["id"]]} for cost in card["price"]]
             card["affordable"] = bool(card["price"]) and all(cost["held"] >= cost["count"] for cost in card["price"])
@@ -114,6 +119,18 @@ def item_card(
         "price": raw.get("tradePrice") or [],
         "activity": rewarding_activity(str(raw.get("activityGuid")), raw.get("activityKind"), activities or {}),
     }
+
+
+def required_level(slot: str | None, creation_level: int | None, curve: list[Any] | None, hero_level: int | None) -> dict[str, int | None]:
+    """The hero level that an item needs. The heroLevel is there only when it is too low for the item.
+
+    The game reads the curve at the level on which the item was made. How it rounds a fraction is not known.
+    """
+    if slot in (None, "ring", "offhand") or not creation_level or not curve:
+        return {"requiredLevel": None, "heroLevel": None}
+    needed = value_at_level(curve, creation_level)
+    is_too_low = hero_level is not None and hero_level < int(needed)
+    return {"requiredLevel": int(needed) if needed == int(needed) else None, "heroLevel": hero_level if is_too_low else None}
 
 
 def type_name(category: str | None, subcategory: str | None, item_type: str | None = None) -> str:

@@ -45,18 +45,19 @@ def build_list_content(
 
     def shown(need: dict[str, Any]) -> list[Any]:
         name = need.get("label") or need.get("name")
-        if need["status"] == "missing":  # the list leaves out the reason
-            return [name]
+        if need["status"] == "missing":  # the list says where the other parts come from, but gives no reason for an enchantment
+            return [name, "" if "label" in need else need["note"]]
         source = sources.get(need.get("cardId"))
         return [name, need["status"], need["note"], need.get("isNow"), source and [source[field] for field in SHOWN_OF_A_SOURCE], source and answers[source["key"]]]
 
     pieces = [
         [piece["name"], piece["done"], piece["total"]]
-        + [[shown(need) for need in needs if need["status"] != "done"] for needs in ([piece["base"]], piece["wear"], piece["effects"], piece["gems"], piece["runes"])]
+        + [[shown(need) for need in needs if need["status"] != "done"] for needs in ([piece["base"]], piece["effects"], piece["gems"], piece["runes"])]
         for piece in advice["pieces"]
     ]
     traits = [trait["id"] in unlocked for trait in build["traits"]]
-    return json.dumps([build["name"], pieces, sum(traits), len(traits)], sort_keys=True)
+    wear = [[[sources[item["cardId"]][field] for field in SHOWN_OF_A_SOURCE], item["note"]] for item in advice["wearNow"]]
+    return json.dumps([build["name"], advice["steps"], wear, pieces, sum(traits), len(traits)], sort_keys=True)
 
 
 class KeyList:

@@ -1,4 +1,4 @@
-import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
+import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, stepPiece, verdict } from "./card.js";
 import { el, plural } from "./dom.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
 import { loadStore, store } from "./store.js";
@@ -188,35 +188,37 @@ function shortenLongest(parts) {
   parts.findLast(({ rows }) => rows === most).rows -= 1;
 }
 
-const KINDS = { Enchantments: "effects", Gems: "gems", Runes: "runes" };
-const needsOf = (piece) => [piece.base, ...piece.wear, ...piece.effects, ...piece.gems, ...piece.runes];
-const nameOf = (need) => need.label ?? need.name ?? cardOf(need.cardId).name;
+const nameOf = (need) => need.label ?? need.name;
 const sentences = (...parts) => parts.filter(Boolean).map((part) => `${part.replace(/\.$/, "")}.`).join(" ");
 
-const isForNow = ({ status, transfer, isNow }) => (transfer ? isNow : status === "get");
-
-function needRow(need, piece) {
-  const card = cardOf(need.cardId) ?? { name: need.name, rarity: "common" };
-  const lines = [...new Set([need.name ? `For your build: ${piece.name}` : adviceFor(card).detail, need.note, need.transfer && answerFor(card).note])].filter(Boolean);
-  return row(card, need.name ?? card.name, lines.map((line) => el("p", {}, line)), adviceFor(card)?.word ?? "Unlock", HAVE.has(card.place) ? placeLine(card) : card.merchant);
+function stepLines({ steps, wearNow }) {
+  const line = (title, detail, where) => ({ content: el("li", {}, el("strong", {}, title), detail && el("span", { class: "offer-more" }, ` ${detail}`), el("p", {}, where)) });
+  return [
+    ...steps.map((step) => line(`${step.action}: ${step.name}`, stepPiece(step), step.where)),
+    ...wearNow.map(({ cardId, note }) => {
+      const card = cardOf(cardId);
+      return line(`Until then: ${card.name}`, "", sentences(!HAVE.has(card.place) && placeLine(card), note));
+    }),
+  ];
 }
 
 function sourceText(need) {
   const card = cardOf(need.cardId);
   if (need.transfer) return sentences(card.name, !HAVE.has(card.place) && placeLine(card), answerFor(card).note);
-  return sentences(need.status === "have" ? "You have it" : adviceFor(card).word, card && placeLine(card), need.note);
+  const word = need.status === "have" ? "You have it" : card && adviceFor(card)?.word;
+  return sentences(word, card && placeLine(card), need.note);
 }
 
 function missingLines(piece) {
-  const isNowhere = ({ status }) => status === "missing";
-  const sourced = needsOf(piece).filter((need) => !["done", "comes", "missing"].includes(need.status) && !isForNow(need));
+  const isInSteps = (name) => store.builds.advice.steps.some((step) => step.piece === piece.name && step.name === name);
+  const named = [{ ...piece.base, name: piece.name }, ...piece.gems, ...piece.runes].filter((need) => !isInSteps(need.name));
+  const known = [...named, ...piece.effects].filter(({ status }) => !["done", "comes", "missing"].includes(status));
+  const missing = Map.groupBy(named.filter(({ status }) => status === "missing"), ({ note }) => note);
+  const effects = piece.effects.filter(({ status }) => status === "missing");
   return [
-    isNowhere(piece.base) && { count: 1, content: el("li", { class: "offer-more" }, "You do not have it.") },
-    ...sourced.map((need) => ({ count: 1, content: el("li", {}, `${nameOf(need)}: ${sourceText(need)}`) })),
-    ...Object.entries(KINDS).map(([kind, key]) => {
-      const needs = piece[key].filter(isNowhere);
-      return needs.length > 0 && { count: needs.length, content: el("li", {}, el("span", { class: "offer-more" }, `${kind}: `), needs.map(nameOf).join(", ")) };
-    }),
+    ...[...missing].map(([note, needs]) => ({ count: needs.length, content: el("li", {}, needs[0].name === piece.name ? note : `${needs.map(nameOf).join(", ")}: ${note}`) })),
+    ...known.map((need) => ({ count: 1, content: el("li", {}, `${nameOf(need)}: ${sourceText(need)}`) })),
+    effects.length > 0 && { count: effects.length, content: el("li", {}, el("span", { class: "offer-more" }, "Enchantments: "), effects.map(nameOf).join(", ")) },
   ].filter(Boolean);
 }
 
@@ -228,18 +230,19 @@ function buildItem(item) {
 
 const countOf = (parts) => parts.flatMap(({ lines, rows }) => lines.slice(0, rows)).reduce((sum, { count }) => sum + count, 0);
 
-function buildList(build, now, items, hidden, readyText) {
+function buildList(build, steps, items, hidden, readyText) {
   const { advice, classes } = store.builds;
   const unlocked = new Set(classes.flatMap(({ traits }) => traits).filter((trait) => trait.unlocked).map(({ id }) => id));
+  const traitsText = `${build.traits.filter(({ id }) => unlocked.has(id)).length} of ${plural(build.traits.length, "trait")} unlocked`;
+  const rest = [hidden > 0 && `${hidden} more in the app`, build.traits.length > 0 && traitsText].filter(Boolean);
   return el(
     "article",
     { class: "shop-list build-list" },
     el("div", { class: "shop-head" }, el("h1", {}, build.name), el("p", { class: "offer-more" }, `${advice.done} of ${advice.total} ready`)),
-    now.rows > 0 && el("section", { class: "is-wanted" }, el("h2", {}, "Get it now"), shownLines(now)),
+    steps.rows > 0 && el("section", {}, el("h2", {}, "Next steps"), shownLines(steps)),
     items.length > 0 && el("section", {}, el("h2", {}, "Still missing"), items.map(buildItem)),
-    hidden > 0 && el("p", { class: "offer-more offer-quiet" }, `${hidden} more in the app`),
     readyText && el("p", { class: "offer-more offer-quiet" }, readyText),
-    build.traits.length > 0 && el("p", { class: "offer-more offer-quiet" }, `${build.traits.filter(({ id }) => unlocked.has(id)).length} of ${plural(build.traits.length, "trait")} unlocked`),
+    rest.length > 0 && el("p", { class: "offer-more offer-quiet" }, rest.join(". ")),
     keysLine("F8"),
   );
 }
@@ -252,18 +255,18 @@ async function showBuildList() {
   }
   const { pieces } = store.builds.advice;
   const part = (lines, piece = {}) => ({ ...piece, lines, rows: lines.length });
-  const now = part(pieces.flatMap((piece) => needsOf(piece).filter(isForNow).map((need) => ({ count: 1, content: needRow(need, piece) }))));
-  const items = pieces.filter(({ done, total }) => done < total).map((piece) => part(missingLines(piece), piece));
+  const steps = part(stepLines(store.builds.advice));
+  const items = pieces.filter(({ done, total }) => done < total).map((piece) => part(missingLines(piece), piece)).filter(({ rows }) => rows > 0);
   const ready = pieces.filter(({ done, total }) => done === total).map(({ name }) => name);
   let readyText = ready.length ? `Ready: ${ready.join(", ")}` : "";
-  const everything = countOf([now, ...items]);
-  const draw = () => document.body.replaceChildren(buildList(build, now, items, everything - countOf([now, ...items]), readyText));
+  const everything = countOf(items);
+  const draw = () => document.body.replaceChildren(buildList(build, steps, items, everything - countOf(items), readyText));
   const shorter = ready.length ? `${plural(ready.length, "item")} ready` : "";
   const shorten = () => {
     if (readyText !== shorter) readyText = shorter;
     else if (items.some(({ rows }) => rows > 1)) shortenLongest(items);
     else if (items.length) items.pop();
-    else if (now.rows > 1) now.rows -= 1;
+    else if (steps.rows > 1) steps.rows -= 1;
     else return false;
     return true;
   };

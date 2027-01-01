@@ -1,4 +1,4 @@
-import { byRoll, countText, isForBuild, itemRow, itemTile, panelHost, rarityRank, reasonsFor } from "../card.js";
+import { byRoll, countText, isForBuild, itemRow, itemTile, nextSteps, panelHost, rarityRank, reasonsFor } from "../card.js";
 import { el, markCurrent, plural, sideButton } from "../dom.js";
 import { isNew, store } from "../store.js";
 import { activeText, activitySections, groupByActivity } from "./bounties.js";
@@ -115,6 +115,7 @@ export function renderNextStop(main, wantedName) {
     work.replaceChildren(
       el("h1", {}, isNothingForBuild ? "No shop or reward has anything for your build now" : headline(stop)),
       lead && el("p", { class: "lead" }, lead),
+      ...(advice && !isChoice ? nextSteps(advice, panel.showCard) : []),
       ...(hasActivities ? activitySections(stop.activities, rows) : shopSections(stop)),
     );
     work.scrollTop = 0;

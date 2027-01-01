@@ -5,7 +5,7 @@ import pytest
 
 from app.wicked_app.database import connect_database, initialize_database, upsert_catalogue_item, upsert_owned_item
 from app.wicked_app.lookup import lookup
-from app.wicked_app.player_items import item_card, player_items, type_name
+from app.wicked_app.player_items import item_card, player_items, required_level, type_name
 
 
 def _database(tmp_path: Path):
@@ -211,3 +211,28 @@ def test_a_fixed_value_is_no_roll():
 
 def test_an_unknown_roll_gets_no_word():
     assert _enchanted_card(3, 3, enchantmentLevel=None)["rollWord"] == "Roll not known"
+
+
+LEVEL_CURVE = [[1, 1], [4, 8], [8, 18], [13, 28]]
+
+
+@pytest.mark.parametrize(
+    ("slot", "creation_level", "hero_level", "required", "too_low_level"),
+    [
+        ("helmet", 8, 21, 18, None),
+        ("helmet", 8, 17, 18, 17),
+        ("helmet", 8, None, 18, None),
+        ("helmet", 7, 15, None, None),
+        ("helmet", 7, 14, None, 14),
+        ("helmet", None, 1, None, None),
+        ("ring", 8, 1, None, None),
+        (None, 8, 1, None, None),
+    ],
+    ids=["whole", "too low", "no hero level", "rounding not known", "clearly too low", "old save", "ring", "gem"],
+)
+def test_the_required_level_is_shown_only_when_it_is_sure(slot, creation_level, hero_level, required, too_low_level):
+    assert required_level(slot, creation_level, LEVEL_CURVE, hero_level) == {"requiredLevel": required, "heroLevel": too_low_level}
+
+
+def test_old_data_has_no_required_level():
+    assert required_level("helmet", 8, None, 21) == {"requiredLevel": None, "heroLevel": None}
