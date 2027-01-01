@@ -8,6 +8,7 @@ const SLOTS = [
 ];
 const RARITIES = [["magical", "Magical"], ["plagued", "Plagued"], ["legendary", "Legendary"], ["common", "Common"], ["any", "Any rarity"]];
 const SHOWN = 24;
+const PLAGUED_DRAWBACK = 2;
 const slotInfo = (id) => SLOTS.find(([slotId]) => slotId === id);
 const newPiece = (id) => ({ slot: id, catalogueId: null, name: "", image: null, rarity: "magical", effects: [], gems: [], runes: [] });
 
@@ -216,7 +217,7 @@ function equippedPieces() {
       name: card.name,
       image: card.image,
       rarity: card.rarity,
-      effects: card.effects.filter((effect) => effect.readable && !effect.bad).map(({ key, label }) => ({ key, label })),
+      effects: card.effects.filter((effect) => effect.readable && !effect.bad && effect.kind !== PLAGUED_DRAWBACK).map(({ key, label }) => ({ key, label })),
       runes: card.runes.map((name) => ({ id: "", name })),
     }));
 }

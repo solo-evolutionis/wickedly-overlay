@@ -11,7 +11,7 @@ from .player_items import type_name
 
 ENEMY_ONLY = "enemyAffixes"
 EFFECT_KINDS = {"enchantment": "Enchantment", "facet": "Trait", "gem": "Gem effect"}
-ENCHANTMENT_RARITIES = {0: "magical", 3: "legendary", 4: "plagued"}
+ENCHANTMENT_RARITIES = {0: "magical", 1: "plagued", 3: "legendary"}  # 2 is a plagued drawback and 4 an old trait, so no wish
 RAW_NAME = re.compile(r"^[a-z]+(?:[A-Z][a-z0-9]*)+$")
 
 

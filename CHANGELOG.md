@@ -28,6 +28,7 @@
 - An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
 - Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.
 - **Builds** counts an enchantment, gem or rune as ready only when it is on an item that you own.
+- A build can ask for the plagued enchantments of the game. Before, the list for a plagued item had old traits such as Durable, and a planner link lost its plagued enchantments. A drawback is no longer a wish. A saved build keeps what it has.
 - The switches for the two build reasons now work in **Next stop** and the F7 list too. A donor in a shop follows the donor switch.
 - The app no longer reads its own cards when **F9** and the shop list look at the screen at the same time.
 
