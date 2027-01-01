@@ -7,31 +7,33 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from .highlights import is_for_build
+
 
 LOOK_SECONDS = 0.05
 LOOK_SECONDS_OUTSIDE_GAME = 0.5
 SHOWN_OF_A_SOURCE = ("name", "image", "rarity", "quantity", "place", "merchant", "shopLevel", "stockLevel", "activity")
 
 
-def shop_list_content(cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None, reasons: dict[str, list[dict[str, Any]]]) -> str:
+def shop_list_content(cards: Iterable[dict[str, Any]], answers: dict[str, dict[str, Any]], has_build: bool) -> str:
     """Everything that can change the list. Without a change the old picture is still right."""
-    wanted = advice["cards"] if advice else {}
-    offers = [card for card in cards if card["place"] in ("shop", "trade") or (card["place"] in ("sold", "reward") and card["id"] in wanted)]
-    trades = [card for card in offers if card["place"] == "trade" and (card["affordable"] or card["id"] in wanted or reasons.get(card["key"]))]
+    offers = [card for card in cards if card["place"] in ("shop", "trade") or (card["place"] in ("sold", "reward") and is_for_build(answers[card["key"]]))]
+    trades = [card for card in offers if card["place"] == "trade" and (card["affordable"] or answers[card["key"]]["reasons"])]
     needed = Counter()
     for cost in (cost for card in trades for cost in card["price"]):
         needed[cost["name"]] += cost["count"]
     held = {cost["name"]: min(cost["held"], needed[cost["name"]]) for card in trades for cost in card["price"]}
-    offered = [
-        [card["key"], card.get("quantity"), card.get("affordable"), advice is None and card.get("owned"), wanted.get(card["id"]), reasons.get(card["key"], [])]
-        for card in sorted(offers, key=lambda card: card["key"])
-    ]
+    offered = [[card["key"], card.get("quantity"), card.get("affordable"), answers[card["key"]]] for card in sorted(offers, key=lambda card: card["key"])]
     merchants = sorted({card.get("merchant") or "" for card in cards if card["place"] in ("shop", "trade", "later")})
-    return json.dumps([advice is not None, offered, held, merchants], sort_keys=True)
+    return json.dumps([has_build, offered, held, merchants], sort_keys=True)
 
 
 def build_list_content(
-    build: dict[str, Any] | None, advice: dict[str, Any] | None, cards: Iterable[dict[str, Any]], classes: Iterable[dict[str, Any]]
+    build: dict[str, Any] | None,
+    advice: dict[str, Any] | None,
+    cards: Iterable[dict[str, Any]],
+    classes: Iterable[dict[str, Any]],
+    answers: dict[str, dict[str, Any]],
 ) -> str:
     """The same for the list of the active build."""
     if build is None:
@@ -44,12 +46,11 @@ def build_list_content(
         if need["status"] == "missing":  # the list leaves out the reason
             return [name]
         source = sources.get(need.get("cardId"))
-        donor = [need.get("isNow"), need.get("wait")]
-        return [name, need["status"], need["note"], donor, source and [source[field] for field in SHOWN_OF_A_SOURCE], source and advice["cards"][source["id"]]]
+        return [name, need["status"], need["note"], need.get("isNow"), source and [source[field] for field in SHOWN_OF_A_SOURCE], source and answers[source["key"]]]
 
     pieces = [
         [piece["name"], piece["done"], piece["total"]]
-        + [[shown(need) for need in needs if need["status"] != "done"] for needs in ([piece["base"]], piece["effects"], piece["gems"], piece["runes"])]
+        + [[shown(need) for need in needs if need["status"] != "done"] for needs in ([piece["base"]], piece["wear"], piece["effects"], piece["gems"], piece["runes"])]
         for piece in advice["pieces"]
     ]
     traits = [trait["id"] in unlocked for trait in build["traits"]]

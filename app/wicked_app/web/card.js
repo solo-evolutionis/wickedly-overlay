@@ -25,9 +25,16 @@ const STAT_ICONS = [
 
 export const cardOf = (id) => store.items.find((card) => card.id === id);
 
-export const reasonsFor = (card) => store.highlights[card.key] ?? [];
+const NO_ANSWER = { kind: null, word: "", detail: "", note: "", reasons: [] };
+export const answerFor = (card) => store.builds.answers[card.key] ?? NO_ANSWER;
 
-export const adviceFor = (card) => store.builds.advice?.cards[card.id] ?? null;
+export const reasonsFor = (card) => answerFor(card).reasons;
+
+// The answer of Python, when it comes from the build. The switches in Settings do not change it.
+export const adviceFor = (card) => (["wear", "part", "donor", "gem"].includes(answerFor(card).kind) ? answerFor(card) : null);
+
+// The lists show an item for the build only when that reason is on in Settings.
+export const isForBuild = (card) => reasonsFor(card).some(({ name }) => ["build", "donor"].includes(name));
 
 export function kindLine(card) {
   const rarity = card.rarity === "common" ? "" : RARITY[card.rarity] ?? "";
@@ -68,13 +75,8 @@ export function slot(card, size = "") {
 }
 
 export function verdict(card) {
-  const advice = adviceFor(card);
-  if (advice) return [advice.word, card.place === "trade" ? priceText(card) : advice.detail];
-  const [first, ...others] = NOW.has(card.place) ? reasonsFor(card) : [];
-  if (first) return [first.word, card.place === "trade" ? priceText(card) : others.map((reason) => reason.word).join(", ") || (first.name === "higher-level" && first.detail)];
-  if (card.place === "trade") return card.affordable ? ["You can pay", priceText(card)] : ["Not yet", priceText(card)];
-  if (card.place === "shop" && card.gear && store.builds.advice?.total) return ["Skip", "Not in your build"];
-  return [card.rollWord, card.owned && !HAVE.has(card.place) ? `You own ${card.owned}` : ""];
+  const { word, detail } = answerFor(card);
+  return [word, card.place === "trade" ? priceText(card) : detail];
 }
 
 const newTag = (card) => isNew(card) && el("span", { class: "new-tag" }, "New");
@@ -155,7 +157,8 @@ export function effectLine(effect) {
 }
 
 export function itemPanel(card, extra = null) {
-  const advice = card.id && store.builds.advice ? adviceFor(card) : null;
+  const advice = adviceFor(card);
+  const { note } = answerFor(card);
   const facts = gearFacts(card);
   const owned = card.owned && ["shop", "trade", "later", "reward", "sold"].includes(card.place) ? `You already own ${card.owned}` : "";
   return el(
@@ -169,7 +172,7 @@ export function itemPanel(card, extra = null) {
         "div",
         { class: "call" },
         advice && el("strong", { class: loudness(advice.word) || "advice" }, `${advice.word}. ${advice.detail}`),
-        advice?.word === "Donor" && el("span", {}, "Moving the enchantment destroys this item."),
+        note && el("span", {}, note),
         el("strong", {}, placeLine(card)),
         card.place === "trade" && el("span", {}, `Costs ${priceText(card)}. ${missingText(card)}.`),
         owned && el("span", {}, `${owned}.`),

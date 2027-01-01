@@ -2,6 +2,14 @@
 
 ## Not released yet
 
+- Every item has one answer. **Next stop**, **My items**, **Builds** and the cards and lists over the game all show the same words for it.
+- An item that fits your build better than what you wear says "Wear", until you have the item that the build names. Before, it could say "Donor".
+- Legendaries, rings, worn items and plagued enchantments are never donors. **Find a donor** follows the same rules.
+- The app warns you before you take an item apart that another saved build of yours can use, and names that build.
+- When a gem of your build is inside another item, the app says so, and if taking it out destroys that item.
+- **Builds** counts an enchantment, gem or rune as ready only when it is on an item that you own.
+- The switches for the two build reasons now work in **Next stop** and the F7 list too. A donor in a shop follows the donor switch.
+- **F9** also explains rewards and items that you sold.
 - **F8** shows the list of your active build over the game: what you can get now, what is still missing and what is ready. The Settings page has a switch for it.
 - The card of the item that you look at is now on **F9**. It was on F8.
 - The lists over the game follow at once when you save, choose or delete a build.

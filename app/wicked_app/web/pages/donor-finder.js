@@ -2,20 +2,17 @@ import { HAVE, NOW, itemRow } from "../card.js";
 import { el, emptyState, picker, searchBox } from "../dom.js";
 import { store } from "../store.js";
 
+const isForNow = (card) => NOW.has(card.place) && card.affordable !== false;
 const score = (card, key) => card.effects.find((effect) => effect.key === key)?.score ?? -1;
 
 export function showDonorFinder(work, panel) {
-  const effects = new Map();
-  for (const card of store.items) {
-    if (!card.slot || card.slot === "ring") continue;
-    for (const effect of card.effects) {
-      if (effect.bad || !effect.readable) continue;
-      const known = effects.get(effect.key) ?? { key: effect.key, label: effect.label, cards: [] };
-      if (!known.cards.includes(card)) known.cards.push(card);
-      effects.set(effect.key, known);
-    }
-  }
-  const all = [...effects.values()].sort((left, right) => left.label.localeCompare(right.label));
+  const all = Object.entries(store.builds.donors)
+    .map(([key, cardKeys]) => {
+      const cards = store.items.filter((card) => cardKeys.includes(card.key));
+      return { key, label: cards[0]?.effects.find((effect) => effect.key === key).label, cards };
+    })
+    .filter(({ cards }) => cards.length)
+    .sort((left, right) => left.label.localeCompare(right.label));
   const filters = { words: "", rarity: "" };
   const list = el("div", { class: "choices", role: "group", "aria-label": "Enchantments" });
   const results = el("div", {});
@@ -42,12 +39,12 @@ export function showDonorFinder(work, panel) {
   };
   work.replaceChildren(
     el("h1", {}, "Which item can give this enchantment?"),
-    el("p", { class: "lead" }, "Moving an enchantment destroys the donor item and uses one Essence Ember. The new item must have the same rarity, and the enchantment must fit its type. Rings cannot be donors."),
+    el("p", { class: "lead" }, "Moving an enchantment destroys the donor item and uses one Essence Ember. Players report bugs with this, so try it on a cheap item first. The new item must have the same rarity, and the enchantment must fit its type. Not in this list: legendaries, rings, what you wear, what a build of yours can use, and plagued enchantments."),
     el(
       "div",
       { class: "filters" },
       searchBox("Search enchantments", (value) => { filters.words = value; draw(); }),
-      picker("Rarity", [["", "All"], ["magical", "Magical"], ["plagued", "Plagued"], ["legendary", "Legendary"]], (value) => { filters.rarity = value; draw(); }),
+      picker("Rarity", [["", "All"], ["magical", "Magical"], ["plagued", "Plagued"]], (value) => { filters.rarity = value; draw(); }),
     ),
     results,
     list,
@@ -57,7 +54,7 @@ export function showDonorFinder(work, panel) {
 
 function countHave(cards) {
   const have = cards.filter((card) => HAVE.has(card.place)).length;
-  const now = cards.filter((card) => NOW.has(card.place)).length;
+  const now = cards.filter(isForNow).length;
   return [have && `You have ${have}`, now && `${now} in shops`, cards.length - have - now && `${cards.length - have - now} later`].filter(Boolean).join(", ");
 }
 
@@ -65,8 +62,8 @@ function donorGroups(effect, panel) {
   const cards = [...effect.cards].sort((left, right) => score(right, effect.key) - score(left, effect.key));
   return [
     ["You have", cards.filter((card) => HAVE.has(card.place))],
-    ["You can get now", cards.filter((card) => NOW.has(card.place))],
-    ["Later or as a reward", cards.filter((card) => !HAVE.has(card.place) && !NOW.has(card.place))],
+    ["You can get now", cards.filter(isForNow)],
+    ["Later or as a reward", cards.filter((card) => !HAVE.has(card.place) && !isForNow(card))],
   ]
     .filter(([, found]) => found.length)
     .map(([title, found]) =>

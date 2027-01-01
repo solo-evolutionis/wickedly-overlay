@@ -12,15 +12,15 @@ def _card(key: str, *effects, **changes) -> dict[str, object]:
     return {**card, "effects": list(effects), **changes}
 
 
-def _names(card, worn=(), advice=None, enabled=frozenset(REASONS)) -> list[str]:
-    return [reason["name"] for reason in highlight_reasons(card, worn, advice, set(enabled))]
+def _names(card, worn=(), wanted=None, enabled=frozenset(REASONS)) -> list[str]:
+    return [reason["name"] for reason in highlight_reasons(card, worn, wanted, set(enabled))]
 
 
 @pytest.mark.parametrize(
-    ("card", "advice", "name"),
+    ("card", "wanted", "name"),
     [
-        (_card("hat", _effect("health")), {"cards": {"id-hat": {"word": "Keep", "detail": "For your build: helmet"}}}, "build"),
-        (_card("hat", _effect("health")), {"cards": {"id-hat": {"word": "Donor", "detail": "Donor for your ring"}}}, "donor"),
+        (_card("hat", _effect("health")), {"kind": "wear", "word": "Keep", "detail": "For your build: helmet"}, "build"),
+        (_card("hat", _effect("health")), {"kind": "donor", "word": "Buy", "detail": "Donor for your gloves"}, "donor"),
         (_card("hat", _effect("health", word="Perfect")), None, "perfect"),
         (_card("hat", _effect("health", word="Level best")), None, "level-best"),
         (_card("hat", _effect("health"), rarity="legendary"), None, "legendary"),
@@ -28,9 +28,9 @@ def _names(card, worn=(), advice=None, enabled=frozenset(REASONS)) -> list[str]:
         (_card("hat", _effect("health")), None, "enchanted"),
     ],
 )
-def test_each_reason_has_its_own_switch(card, advice, name):
-    assert name in _names(card, advice=advice)
-    assert name not in _names(card, advice=advice, enabled=set(REASONS) - {name})
+def test_each_reason_has_its_own_switch(card, wanted, name):
+    assert name in _names(card, wanted=wanted)
+    assert name not in _names(card, wanted=wanted, enabled=set(REASONS) - {name})
 
 
 def test_items_without_a_reason_get_none():

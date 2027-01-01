@@ -134,14 +134,14 @@ class ItemCard:
         self,
         *,
         read_cards: Callable[[], list[dict[str, Any]]],
-        read_reasons: Callable[[], dict[str, Any]],
+        read_answers: Callable[[], dict[str, Any]],
         reader: ScreenReader,
         is_on: bool,
         address: str,
         work_dir: Path,
     ) -> None:
         self._read_cards = read_cards
-        self._read_reasons = read_reasons
+        self._read_answers = read_answers
         self._address = address
         self._work_dir = work_dir
         self._reader = reader
@@ -179,9 +179,9 @@ class ItemCard:
         if not self.is_on or (game := overlay.find_game()) is None:
             return
         scale = overlay.card_scale(overlay.window_rect(game))
-        cards, reasons = self._read_cards(), self._read_reasons()
+        cards, answers = self._read_cards(), self._read_answers()
         shown = sorted(filter(_can_be_shown, cards), key=lambda card: card["place"] not in OWN_PLACES)
-        contents = {self._content(card, "found", scale, reasons): card for card in shown}
+        contents = {self._content(card, "found", scale, answers): card for card in shown}
         missing = [content for content in contents if content not in self._pictures]
         work_dir = self._work_dir / "advance"
         for start in range(0, len(missing), overlay.SHEET_CARDS):
@@ -192,8 +192,8 @@ class ItemCard:
             pictures = overlay.draw_sheet(f"{self._address}/overlay?{query}", work_dir, scale, len(part))
             self._pictures.update(zip(part, map(_as_png, pictures)))
         last = last_pickup(cards)
-        self._draw(overlay, last, "last", scale, reasons, work_dir)
-        wanted = {*contents, self._content(last, "last", scale, reasons)}
+        self._draw(overlay, last, "last", scale, answers, work_dir)
+        wanted = {*contents, self._content(last, "last", scale, answers)}
         self._pictures = {content: picture for content, picture in self._pictures.items() if content in wanted}
 
     def _show_loop(self) -> None:
@@ -251,15 +251,15 @@ class ItemCard:
         if card is None and not is_first:
             return None
         look, card = ("found", card) if card else ("last", last_pickup(cards))
-        return self._draw(overlay, card, look, overlay.card_scale(area), self._read_reasons(), self._work_dir)
+        return self._draw(overlay, card, look, overlay.card_scale(area), self._read_answers(), self._work_dir)
 
     @staticmethod
-    def _content(card: dict[str, Any] | None, look: str, scale: float, reasons: dict[str, Any]) -> str:
+    def _content(card: dict[str, Any] | None, look: str, scale: float, answers: dict[str, Any]) -> str:
         """Everything that can change the card. Without a change the old picture is still right."""
-        return json.dumps([look, scale, card, reasons.get(card["key"]) if card else None])
+        return json.dumps([look, scale, card, answers.get(card["key"]) if card else None])
 
-    def _draw(self, overlay: Any, card: dict[str, Any] | None, look: str, scale: float, reasons: dict[str, Any], work_dir: Path) -> bytes:
-        content = self._content(card, look, scale, reasons)
+    def _draw(self, overlay: Any, card: dict[str, Any] | None, look: str, scale: float, answers: dict[str, Any], work_dir: Path) -> bytes:
+        content = self._content(card, look, scale, answers)
         picture = self._pictures.get(content)
         if picture is None:
             query = urlencode({"card": card["key"] if card else "", "look": look})

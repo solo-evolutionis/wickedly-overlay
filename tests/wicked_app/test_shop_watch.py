@@ -11,7 +11,7 @@ from app.wicked_app.shop_watch import LOOKS_PER_GRID, ShopWatch, draw_frames
 TABS = [("Vendor", 0, 0), ("Stock", 0, 0), ("Buyback", 0, 0)]
 HAT = {"key": "hat", "merchant": "Anna", "image": "hat.png"}
 CAP = {"key": "cap", "merchant": "Anna", "image": "cap.png"}
-REASONS = {"hat": [{"name": "high", "word": "High roll", "detail": ""}], "cap": []}
+ANSWERS = {"hat": {"reasons": [{"name": "high"}]}, "cap": {"reasons": []}}
 
 
 class FakeWindow:
@@ -31,7 +31,7 @@ class FakeWindow:
 @pytest.fixture
 def game(monkeypatch, tmp_path):
     """A game of 2000 x 1125 with a shop of Anna. The test changes what is on the screen."""
-    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], reasons=REASONS, items={})
+    state = SimpleNamespace(tabs=TABS, colour="#202020", merchant="Anna", size=(2000, 1125), shown={}, drawn=[], grids=0, cards=[HAT, CAP], answers=ANSWERS, items={})
 
     def grid(picture, assets):
         state.grids += 1
@@ -53,7 +53,7 @@ def game(monkeypatch, tmp_path):
         OverlayWindow=lambda: FakeWindow(state.shown),
     )
     state.watch = ShopWatch(
-        read_shops=lambda: (state.cards, state.reasons),
+        read_shops=lambda: (state.cards, state.answers),
         reader=SimpleNamespace(read=lambda picture: state.tabs),
         assets=tmp_path,
         is_on=True,
@@ -95,7 +95,7 @@ def test_the_items_are_compared_again_only_after_a_change(game):
     assert len(game.drawn) == 1  # the list is still the same
 
     game.cards = [HAT]
-    game.reasons = {"hat": [{"name": "perfect", "word": "Perfect roll", "detail": ""}]}
+    game.answers = {**ANSWERS, "hat": {"reasons": [{"name": "perfect"}]}}
     _look_again_at_items(game)
     assert (game.grids, len(game.drawn)) == (3, 2)
 

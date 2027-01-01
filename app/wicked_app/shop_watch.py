@@ -30,7 +30,7 @@ class ShopWatch:
     def __init__(
         self,
         *,
-        read_shops: Callable[[], tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]],
+        read_shops: Callable[[], tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]],
         reader: ScreenReader,
         assets: Path,
         is_on: bool,
@@ -104,8 +104,8 @@ class ShopWatch:
 
     def _look_at_items(self, overlay: Any, game: tuple[int, int, int, int]) -> None:
         picture = overlay.take_picture(part_of_shop(game, GRID))
-        cards, reasons = self._read_shops()
-        content = json.dumps([game, cards, reasons], sort_keys=True)
+        cards, answers = self._read_shops()
+        content = json.dumps([game, cards, answers], sort_keys=True)
         if self._seen and self._seen[0] == content and _is_same_grid(self._seen[1], picture):
             return
         grid = ShopGrid(picture, self._assets)
@@ -117,9 +117,9 @@ class ShopWatch:
             return
         sold = [card for card in cards if card["merchant"] == merchant]
         items = grid.items(sold)
-        self._show_frames(overlay, game, picture.size, [place for place, same in items.items() if any(reasons.get(card["key"]) for card in same)])
+        self._show_frames(overlay, game, picture.size, [place for place, same in items.items() if any(answers[card["key"]]["reasons"] for card in same)])
         on_screen = {card["key"] for same in items.values() for card in same}  # the save still has what you just bought
-        self._show_list(overlay, game, merchant, [card for card in sold if card["key"] in on_screen and reasons.get(card["key"])], reasons)
+        self._show_list(overlay, game, merchant, [card for card in sold if card["key"] in on_screen and answers[card["key"]]["reasons"]], answers)
 
     def _show_frames(self, overlay: Any, game: tuple[int, int, int, int], size: tuple[int, int], places: list[int]) -> None:
         if not places:
@@ -131,10 +131,10 @@ class ShopWatch:
         self._frame_window.show(draw_frames(size, places), left, top)
 
     def _show_list(
-        self, overlay: Any, game: tuple[int, int, int, int], merchant: str, offers: list[dict[str, Any]], reasons: dict[str, list[dict[str, Any]]]
+        self, overlay: Any, game: tuple[int, int, int, int], merchant: str, offers: list[dict[str, Any]], answers: dict[str, dict[str, Any]]
     ) -> None:
         scale = overlay.card_scale(game)
-        content = json.dumps([scale, merchant, [(card, reasons[card["key"]]) for card in offers]], sort_keys=True)
+        content = json.dumps([scale, merchant, [(card, answers[card["key"]]) for card in offers]], sort_keys=True)
         picture = self._pictures.get(content)
         if picture is None:
             query = urlencode([("list", 1), ("shop", merchant), *(("item", card["key"]) for card in offers)])

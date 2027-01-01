@@ -1,4 +1,4 @@
-import { HAVE, adviceFor, cardOf, effectLine, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
+import { HAVE, adviceFor, answerFor, cardOf, effectLine, kindLine, placeLine, reasonsFor, slot, verdict } from "./card.js";
 import { el, plural } from "./dom.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
 import { loadStore, store } from "./store.js";
@@ -17,6 +17,8 @@ const look = query.get("look");
 
 function pickup(card) {
   const [first, ...others] = reasonsFor(card);
+  const [word, detail] = verdict(card);
+  const { note } = answerFor(card);
   const top = [first, ...others].find((reason) => reason?.onEveryRoll);
   return el(
     "article",
@@ -27,21 +29,21 @@ function pickup(card) {
       slot(card),
       el("div", {}, el("h2", {}, card.name), el("p", { class: "panel-kind" }, kindLine(card))),
     ),
-    look && !first && el("p", { class: "pickup-word" }, card.rollWord || "Nothing to roll on this item"),
-    first && el("p", { class: `pickup-word is-${first.name}` }, first.word, first.detail && el("small", {}, first.detail)),
+    look && !first && el("p", { class: "pickup-word" }, word || "Nothing to roll on this item", detail && el("small", {}, detail)),
+    first && el("p", { class: `pickup-word is-${first.name}` }, word, first.detail && el("small", {}, first.detail)),
+    (look || first) && note && el("p", { class: "panel-note" }, note),
     card.effects.length ? el("ul", { class: "effects" }, card.effects.map(effectLine)) : null,
     others.length ? el("ul", { class: "pickup-reasons" }, others.map((reason) => el("li", {}, el("strong", {}, reason.word), reason.detail && el("small", {}, reason.detail)))) : null,
   );
 }
 
 function pickupRow(card) {
-  const [first] = reasonsFor(card);
   return el(
     "li",
     { class: `offer rarity-${card.rarity}` },
     slot(card, "slot-small"),
     el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, card.name), el("p", {}, kindLine(card))),
-    el("p", { class: "verdict" }, first?.word ?? card.rollWord),
+    el("p", { class: "verdict" }, verdict(card)[0]),
   );
 }
 
@@ -80,7 +82,7 @@ function row(card, name, lines, word, detail) {
 }
 
 function offerRow(card) {
-  const lines = [card.activity && el("p", { class: "item-kind" }, card.activity.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text))];
+  const lines = [card.activity && el("p", { class: "item-kind" }, card.activity.name), card.effects.map((effect) => el("p", { class: effect.bad ? "is-bad" : "" }, effect.text)), answerFor(card).note && el("p", {}, answerFor(card).note)];
   return row(card, card.name, lines, ...verdict(card));
 }
 
@@ -145,7 +147,7 @@ function shortenLongest(parts) {
 }
 
 const KINDS = { Enchantments: "effects", Gems: "gems", Runes: "runes" };
-const needsOf = (piece) => [piece.base, ...piece.effects, ...piece.gems, ...piece.runes];
+const needsOf = (piece) => [piece.base, ...piece.wear, ...piece.effects, ...piece.gems, ...piece.runes];
 const nameOf = (need) => need.label ?? need.name ?? cardOf(need.cardId).name;
 const sentences = (...parts) => parts.filter(Boolean).map((part) => `${part.replace(/\.$/, "")}.`).join(" ");
 
@@ -153,19 +155,19 @@ const isForNow = ({ status, transfer, isNow }) => (transfer ? isNow : status ===
 
 function needRow(need, piece) {
   const card = cardOf(need.cardId) ?? { name: need.name, rarity: "common" };
-  const lines = [need.name ? `For your build: ${piece.name}` : adviceFor(card).detail, need.note].filter(Boolean);
+  const lines = [...new Set([need.name ? `For your build: ${piece.name}` : adviceFor(card).detail, need.note, need.transfer && answerFor(card).note])].filter(Boolean);
   return row(card, need.name ?? card.name, lines.map((line) => el("p", {}, line)), adviceFor(card)?.word ?? "Unlock", HAVE.has(card.place) ? placeLine(card) : card.merchant);
 }
 
 function sourceText(need) {
   const card = cardOf(need.cardId);
-  if (need.transfer) return sentences(card.name, !HAVE.has(card.place) && placeLine(card), need.wait);
+  if (need.transfer) return sentences(card.name, !HAVE.has(card.place) && placeLine(card), answerFor(card).note);
   return sentences(need.status === "have" ? "You have it" : adviceFor(card).word, card && placeLine(card), need.note);
 }
 
 function missingLines(piece) {
   const isNowhere = ({ status }) => status === "missing";
-  const sourced = needsOf(piece).filter((need) => !["done", "missing"].includes(need.status) && !isForNow(need));
+  const sourced = needsOf(piece).filter((need) => !["done", "comes", "missing"].includes(need.status) && !isForNow(need));
   return [
     isNowhere(piece.base) && { count: 1, content: el("li", { class: "offer-more" }, "You do not have it.") },
     ...sourced.map((need) => ({ count: 1, content: el("li", {}, `${nameOf(need)}: ${sourceText(need)}`) })),

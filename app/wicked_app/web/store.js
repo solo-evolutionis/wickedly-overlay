@@ -1,4 +1,4 @@
-export const store = { items: [], highlights: {}, pictures: {}, save: null, status: {}, character: "", lookup: null, builds: { builds: [], classes: [], advice: null }, updates: { version: 0, task: "", error: "" } };
+export const store = { items: [], pictures: {}, save: null, status: {}, character: "", lookup: null, builds: { builds: [], classes: [], advice: null, answers: {}, donors: {} }, updates: { version: 0, task: "", error: "" } };
 
 const NEW_FOR_SECONDS = 30 * 60;
 export const isNew = (card) => card.newAt !== null && store.save.savedAt - card.newAt < NEW_FOR_SECONDS;
@@ -21,8 +21,8 @@ export const post = (path, body) =>
 
 export async function loadStore() {
   const status = await request("/api/status");
-  const [player, builds, highlights] = await Promise.all([request("/api/player-items"), request("/api/builds"), request("/api/highlights")]);
-  Object.assign(store, { items: player.items, highlights, pictures: player.pictures, save: player.save, status, builds, lookup: null });
+  const [player, builds] = await Promise.all([request("/api/player-items"), request("/api/builds")]);
+  Object.assign(store, { items: player.items, pictures: player.pictures, save: player.save, status, builds, lookup: null });
   document.body.classList.toggle("game-art", status.gameArt);
 }
 

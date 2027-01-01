@@ -49,3 +49,19 @@ _Avoid_: Open shop (a shop whose merchant you have talked to)
 **Worth a look**:
 An item with at least one highlight reason that is on, such as a high roll or a higher item level than yours.
 _Avoid_: Recommended, good item
+
+## Advice
+
+**Answer**:
+What to do with one item, and why. Every page and every card over the game shows the same answer.
+_Avoid_: Verdict, recommendation
+
+**Wear**:
+The item is for your build as it is, for good or until you have the item that the build names.
+
+**Donor**:
+An item with an enchantment that your build wants on another item. Moving it destroys the donor.
+
+**Gem source**:
+An item with a gem in it that your build wants in another item. A common item survives when the gem comes out. Another item is destroyed.
+_Avoid_: Donor (that is for enchantments)

@@ -161,7 +161,7 @@ def _limits_of(modifier: dict[str, Any], limits: dict[str, dict[str, Any]]) -> d
 def _effect_with_limits(
     modifier: dict[str, Any], shown: dict[str, Any], limits: dict[str, Any], item_level: int | None
 ) -> dict[str, object]:
-    effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"]}
+    effect = {**_effect(modifier, shown), "fits": limits["fits"], "group": limits["group"], "kind": limits.get("enchantmentKind")}
     step = modifier.get("enchantmentLevel")  # an older save has no level, and its values had another curve
     curve = [] if step is None else limits.get("valueCurve") or []
     shows_no_number = effect["readable"] and "{" not in str(modifier.get("template") or modifier.get("display_name"))

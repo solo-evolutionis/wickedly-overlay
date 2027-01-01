@@ -7,8 +7,6 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import urlencode
 
-from .highlights import highlight_reasons
-
 
 OWN_PLACES = {"equipped", "bag", "stash", "quest"}
 MOST_CARDS = 3
@@ -25,18 +23,14 @@ class Pickups:
     def __init__(self) -> None:
         self._seen: dict[str, float] | None = None
 
-    def find(
-        self, cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None, enabled: set[str]
-    ) -> tuple[list[str], list[str]]:
+    def find(self, cards: Iterable[dict[str, Any]], answers: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
         """The useful items, which have a reason that is on, and the other items. A stack that grew is new too, but gets no second card."""
-        cards = list(cards)
-        worn = [card for card in cards if card["place"] == "equipped"]
         owned = {card["key"]: card for card in cards if card["newAt"] is not None and card["place"] in OWN_PLACES}
         times = {key: card["newAt"] for key, card in owned.items()}
         if self._seen is None:
             self._seen = times
         new = [card for key, card in owned.items() if self._seen.get(key) != times[key]]
-        useful = [card["key"] for card in new if card["key"] not in self._seen and highlight_reasons(card, worn, advice, enabled)]
+        useful = [card["key"] for card in new if card["key"] not in self._seen and answers[card["key"]]["reasons"]]
         others = sorted((card for card in new if card["key"] not in useful), key=lambda card: card["slot"] is None)
         self._seen = {**self._seen, **times}
         return useful, [card["key"] for card in others]

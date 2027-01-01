@@ -1,4 +1,4 @@
-import { adviceFor, byRoll, countText, itemRow, itemTile, panelHost, rarityRank, reasonsFor } from "../card.js";
+import { byRoll, countText, isForBuild, itemRow, itemTile, panelHost, rarityRank, reasonsFor } from "../card.js";
 import { el, markCurrent, plural, sideButton } from "../dom.js";
 import { isNew, store } from "../store.js";
 import { activeText, activitySections, groupByActivity } from "./bounties.js";
@@ -26,10 +26,10 @@ function describe(stop) {
   const at = (place) => stop.cards.filter((card) => card.place === place);
   const trades = at("trade").sort(byRoll);
   const stock = stop.cards.filter((card) => ["shop", "reward", "sold"].includes(card.place));
-  const isHighlighted = (card) => !adviceFor(card) && ["shop", "trade"].includes(card.place) && reasonsFor(card).length > 0;
-  const rest = (cards) => cards.filter((card) => !adviceFor(card) && !isHighlighted(card));
+  const isHighlighted = (card) => !isForBuild(card) && ["shop", "trade"].includes(card.place) && reasonsFor(card).length > 0;
+  const rest = (cards) => cards.filter((card) => !isForBuild(card) && !isHighlighted(card));
   const groups = {
-    wanted: [...trades, ...stock].filter(adviceFor),
+    wanted: [...trades, ...stock].filter(isForBuild),
     highlighted: [...trades, ...stock].filter(isHighlighted).sort((left, right) => reasonRank(left) - reasonRank(right) || byRoll(left, right)),
     payable: rest(trades).filter((card) => card.affordable).sort((left, right) => rarityRank(right) - rarityRank(left) || right.gear - left.gear),
     special: rest(stock).filter(enchanted).sort(byRoll),

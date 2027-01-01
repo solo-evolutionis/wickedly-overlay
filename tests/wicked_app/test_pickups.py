@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.wicked_app import pickups
 from app.wicked_app.api import create_app
+from app.wicked_app.highlights import item_answers
 from app.wicked_app.pickups import PickupOverlay, Pickups
 from app.wicked_app.settings import AppSettings
 
@@ -13,14 +14,18 @@ ENABLED = {"build", "legendary", "high", "enchanted"}
 
 
 def _card(key: str, **changes) -> dict[str, object]:
-    card = {"key": key, "id": f"id-{key}", "newAt": 100.0, "place": "bag", "slot": "helmet", "rarity": "magical", "level": 3, "exalted": False, "type": "Helmet", "effects": [{"key": "health", "readable": True, "fixed": False, "word": "Low"}]}
+    card = {"key": key, "id": f"id-{key}", "newAt": 100.0, "place": "bag", "slot": "helmet", "rarity": "magical", "level": 3, "exalted": False, "type": "Helmet", "gear": True, "owned": 1, "rollWord": "", "effects": [{"key": "health", "readable": True, "fixed": False, "word": "Low"}]}
     return {**card, **changes}
+
+
+def _find(pickups: Pickups, cards, advice=None, enabled: set[str] = ENABLED) -> tuple[list[str], list[str]]:
+    return pickups.find(cards, item_answers(cards, advice, enabled))
 
 
 def _found(new_card: dict[str, object], advice: dict[str, object] | None = None, enabled: set[str] = ENABLED) -> list[str]:
     pickups = Pickups()
-    pickups.find([], advice, enabled)
-    useful, _others = pickups.find([new_card], advice, enabled)
+    _find(pickups, [], advice, enabled)
+    useful, _others = _find(pickups, [new_card], advice, enabled)
     return useful
 
 
@@ -36,28 +41,28 @@ def _shown_address(monkeypatch, tmp_path, useful, others) -> tuple[str, float]:
 def test_items_from_before_the_start_get_no_card():
     pickups = Pickups()
 
-    assert pickups.find([_card("old")], None, ENABLED) == ([], [])
-    assert pickups.find([_card("old"), _card("fresh")], None, ENABLED) == (["fresh"], [])
-    assert pickups.find([_card("old"), _card("fresh")], None, ENABLED) == ([], [])
+    assert _find(pickups, [_card("old")]) == ([], [])
+    assert _find(pickups, [_card("old"), _card("fresh")]) == (["fresh"], [])
+    assert _find(pickups, [_card("old"), _card("fresh")]) == ([], [])
 
 
 def test_every_new_item_of_one_save_is_found():
     pickups = Pickups()
-    pickups.find([_card("wood", slot=None, effects=[], newAt=1.0)], None, ENABLED)
+    _find(pickups, [_card("wood", slot=None, effects=[], newAt=1.0)])
     wood = _card("wood", slot=None, effects=[], newAt=2.0)
     plain = _card("plain", effects=[])
 
-    assert pickups.find([wood, _card("hat"), plain, _card("boots")], None, ENABLED) == (["hat", "boots"], ["plain", "wood"])
-    assert pickups.find([wood, _card("hat"), plain, _card("boots")], None, ENABLED) == ([], [])
+    assert _find(pickups, [wood, _card("hat"), plain, _card("boots")]) == (["hat", "boots"], ["plain", "wood"])
+    assert _find(pickups, [wood, _card("hat"), plain, _card("boots")]) == ([], [])
 
 
 def test_a_stack_that_grows_gets_no_second_card():
     pickups = Pickups()
-    advice = {"cards": {"id-gem": {"word": "Keep", "detail": ""}}}
-    pickups.find([], advice, ENABLED)
+    advice = {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": ""}}, "total": 1}
+    _find(pickups, [], advice)
 
-    assert pickups.find([_card("gem", slot=None, effects=[], newAt=1.0)], advice, ENABLED) == (["gem"], [])
-    assert pickups.find([_card("gem", slot=None, effects=[], newAt=2.0)], advice, ENABLED) == ([], ["gem"])
+    assert _find(pickups, [_card("gem", slot=None, effects=[], newAt=1.0)], advice) == (["gem"], [])
+    assert _find(pickups, [_card("gem", slot=None, effects=[], newAt=2.0)], advice) == ([], ["gem"])
 
 
 @pytest.mark.parametrize(
@@ -90,9 +95,9 @@ def test_new_items_without_a_reason_show_nothing(tmp_path, monkeypatch):
 
 def test_an_old_pickup_gets_no_card_when_the_build_changes():
     pickups = Pickups()
-    pickups.find([], {"cards": {}}, {"donor"})
-    assert pickups.find([_card("hat")], {"cards": {}}, {"donor"}) == ([], ["hat"])
-    assert pickups.find([_card("hat")], {"cards": {"id-hat": {"word": "Donor", "detail": ""}}}, {"donor"}) == ([], [])
+    _find(pickups, [], {"cards": {}, "total": 1}, {"donor"})
+    assert _find(pickups, [_card("hat")], {"cards": {}, "total": 1}, {"donor"}) == ([], ["hat"])
+    assert _find(pickups, [_card("hat")], {"cards": {"id-hat": {"kind": "donor", "word": "Donor", "detail": "", "note": ""}}, "total": 1}, {"donor"}) == ([], [])
 
 
 @pytest.mark.parametrize("changes", [{"effects": []}, {"slot": None}, {"place": "shop"}, {"newAt": None}])
@@ -107,7 +112,7 @@ def test_an_item_without_a_reason_that_is_on_gets_no_card():
     assert _found(_card("hat"), enabled=enabled) == []
     assert _found(_card("hat", effects=[{"key": "health", "readable": True, "fixed": False, "word": "High"}]), enabled=enabled) == ["hat"]
     assert _found(_card("hat", rarity="legendary"), enabled=enabled) == ["hat"]
-    assert _found(_card("gem", slot=None, effects=[]), {"cards": {"id-gem": {"word": "Keep", "detail": ""}}}, enabled) == ["gem"]
+    assert _found(_card("gem", slot=None, effects=[]), {"cards": {"id-gem": {"kind": "part", "word": "Keep", "detail": "", "note": ""}}, "total": 1}, enabled) == ["gem"]
 
 
 def test_the_reasons_can_be_switched_and_stay_so(tmp_path):

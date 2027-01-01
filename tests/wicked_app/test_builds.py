@@ -17,7 +17,7 @@ EVERY_SLOT = sum(SLOT_FLAGS.values())
 
 
 def _effect(key, score=50, fits=EVERY_SLOT, group=0):
-    return {"key": key, "label": key.title(), "score": score, "fits": fits, "group": group}
+    return {"key": key, "label": key.title(), "score": score, "fits": fits, "group": group, "kind": 0, "readable": True, "bad": False}
 
 
 def _card(card_id, slot="helmet", place="bag", effects=(), **fields):
@@ -86,22 +86,22 @@ def test_a_donor_that_breaks_a_rule_is_not_used(donor):
 
 
 @pytest.mark.parametrize(
-    ("place", "embers", "is_now", "wait"),
+    ("place", "embers", "is_now", "note"),
     [
-        ("bag", 0, False, "Keep as donor. Needs an Essence Ember."),
-        ("shop", 0, False, "Needs an Essence Ember."),
-        ("bag", 1, True, ""),
-        ("shop", 1, True, ""),
-        ("later", 1, False, ""),
+        ("bag", 0, False, "Keep as donor. Needs an Essence Ember. Moving the enchantment destroys this item."),
+        ("shop", 0, False, "Needs an Essence Ember. Moving the enchantment destroys this item."),
+        ("bag", 1, True, "Moving the enchantment destroys this item."),
+        ("shop", 1, True, "Moving the enchantment destroys this item."),
+        ("later", 1, False, "Moving the enchantment destroys this item."),
     ],
 )
-def test_a_donor_is_for_now_only_with_an_essence_ember(place, embers, is_now, wait):
+def test_a_donor_is_for_now_only_with_an_essence_ember(place, embers, is_now, note):
     donor = _card("donor", slot="gloves", place=place, effects=[_effect("health")])
     ember = _card("ember", slot=None, name="Essence Ember", quantity=embers)
 
-    [effect] = _advice([_piece(effects=["health"])], [_card("cap", place="equipped"), donor, ember])["pieces"][0]["effects"]
+    advice = _advice([_piece(effects=["health"])], [_card("cap", place="equipped"), donor, ember])
 
-    assert (effect["isNow"], effect["wait"]) == (is_now, wait)
+    assert (advice["pieces"][0]["effects"][0]["isNow"], advice["cards"]["donor"]["note"]) == (is_now, note)
 
 
 def test_an_exalted_item_takes_no_enchantments():
@@ -130,7 +130,7 @@ def test_the_right_rarity_for_sale_beats_an_owned_copy_of_the_wrong_rarity():
     later = _card("late cap", catalogueId="item:cap", place="later")
 
     assert _advice([piece], [owned, later])["pieces"][0]["base"]["cardId"] == "cap"
-    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"word": "Buy", "detail": "For your build: helmet"}}
+    assert _advice([piece], [owned, later, for_sale])["cards"] == {"sold cap": {"kind": "wear", "word": "Buy", "detail": "For your build: helmet", "note": ""}}
 
 
 def test_two_pieces_never_share_one_item():

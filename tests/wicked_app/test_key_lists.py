@@ -14,49 +14,52 @@ def _trade(name: str, held: int, count: int = 3) -> dict[str, object]:
 SHOP_ITEM = {"key": "hat", "id": "hat", "place": "shop"}
 
 
+def _answers(**reasons) -> dict[str, dict[str, object]]:
+    return {key: {"reasons": reasons.get(key, [])} for key in ("hand", "foot", "hat", "own", "gloves", "boots")}
+
+
+def _shop_content(cards, **reasons) -> str:
+    return shop_list_content(cards, _answers(**reasons), True)
+
+
 def test_the_list_is_drawn_again_only_when_it_looks_different():
-    content = shop_list_content([_trade("hand", 5), SHOP_ITEM], None, {})
+    content = _shop_content([_trade("hand", 5), SHOP_ITEM])
 
-    assert shop_list_content([SHOP_ITEM, _trade("hand", 50)], None, {}) == content
-    assert shop_list_content([SHOP_ITEM, _trade("hand", 5), {"key": "own", "id": "own", "place": "bag"}], None, {}) == content
-    assert shop_list_content([_trade("hand", 2), SHOP_ITEM], None, {}) != content
-    assert shop_list_content([_trade("hand", 5)], None, {}) != content
-    assert shop_list_content([_trade("hand", 5), SHOP_ITEM], {"cards": {"hat": {"detail": "For your build: helmet"}}}, {}) != content
+    assert _shop_content([SHOP_ITEM, _trade("hand", 50)]) == content
+    assert _shop_content([SHOP_ITEM, _trade("hand", 5), {"key": "own", "id": "own", "place": "bag"}]) == content
+    assert _shop_content([_trade("hand", 2), SHOP_ITEM]) != content
+    assert _shop_content([_trade("hand", 5)]) != content
+    assert shop_list_content([_trade("hand", 5), SHOP_ITEM], _answers(), False) != content
 
 
-def test_a_reward_is_in_the_list_only_when_your_build_wants_it():
+def test_a_reward_is_in_the_list_only_when_your_build_wants_it_and_that_reason_is_on():
     reward = {"key": "gloves", "id": "gloves", "place": "reward"}
-    advice = {"cards": {"gloves": {"detail": "For your build: gloves"}}}
 
-    assert shop_list_content([SHOP_ITEM, reward], {"cards": {}}, {}) == shop_list_content([SHOP_ITEM], {"cards": {}}, {})
-    assert shop_list_content([SHOP_ITEM, reward], advice, {}) != shop_list_content([SHOP_ITEM], advice, {})
+    assert _shop_content([SHOP_ITEM, reward]) == _shop_content([SHOP_ITEM])
+    assert _shop_content([SHOP_ITEM, reward], gloves=[{"name": "high"}]) == _shop_content([SHOP_ITEM])
+    assert _shop_content([SHOP_ITEM, reward], gloves=[{"name": "donor"}]) != _shop_content([SHOP_ITEM])
 
 
 def test_trades_that_share_a_material_show_how_much_you_have():
     three, four = ([_trade("hand", held), _trade("foot", held)] for held in (3, 4))
 
-    assert shop_list_content(three, None, {}) != shop_list_content(four, None, {})
+    assert _shop_content(three) != _shop_content(four)
 
 
-def test_a_new_reason_changes_the_list():
-    content = shop_list_content([SHOP_ITEM], None, {})
+def test_another_answer_changes_the_list():
+    lower, higher = ([{"name": "higher-level", "detail": f"Level {level}. You wear Cap, level 2"}] for level in (3, 4))
 
-    assert shop_list_content([SHOP_ITEM], None, {"hat": [{"word": "High roll"}]}) != content
-
-
-def test_another_detail_of_a_reason_changes_the_list():
-    lower, higher = ({"hat": [{"word": "Higher item level", "detail": f"Level {level}. You wear Cap, level 2"}]} for level in (3, 4))
-
-    assert shop_list_content([SHOP_ITEM], None, lower) != shop_list_content([SHOP_ITEM], None, higher)
+    assert _shop_content([SHOP_ITEM], hat=lower) != _shop_content([SHOP_ITEM])
+    assert _shop_content([SHOP_ITEM], hat=lower) != _shop_content([SHOP_ITEM], hat=higher)
 
 
 def test_a_merchant_without_offers_changes_the_list():
     later = {"key": "boots", "id": "boots", "place": "later", "merchant": "Bob"}
 
-    assert shop_list_content([SHOP_ITEM, later], None, {}) != shop_list_content([SHOP_ITEM], None, {})
+    assert _shop_content([SHOP_ITEM, later]) != _shop_content([SHOP_ITEM])
 
 
-SOLD_HAT = {"id": "hat", "name": "Hat", "image": None, "rarity": "magical", "quantity": 1, "place": "shop", "merchant": "Anna", "shopLevel": 1, "stockLevel": 1, "activity": None}
+SOLD_HAT = {"id": "hat", "key": "hat", "name": "Hat", "image": None, "rarity": "magical", "quantity": 1, "place": "shop", "merchant": "Anna", "shopLevel": 1, "stockLevel": 1, "activity": None}
 BUILD = {"name": "Storm", "traits": [{"id": "1", "name": "Conductor"}, {"id": "2", "name": "Insulated"}]}
 CLASSES = [{"traits": [{"id": "1", "unlocked": True}, {"id": "2", "unlocked": False}]}]
 ADVICE = {
@@ -67,19 +70,20 @@ ADVICE = {
             "total": 4,
             "base": {"status": "done", "cardId": "cap", "note": ""},
             "effects": [
-                {"label": "Health", "status": "get", "cardId": "hat", "note": "", "isNow": False, "wait": "Needs an Essence Ember."},
+                {"label": "Health", "status": "get", "cardId": "hat", "note": "", "isNow": False},
                 {"label": "Focus", "status": "missing", "cardId": None, "note": "No donor"},
             ],
             "gems": [],
+            "wear": [],
             "runes": [{"name": "Dash", "status": "have", "note": "Unlocked as Knight"}],
         }
     ],
-    "cards": {"hat": {"word": "Buy", "detail": "Donor for your helmet: Health"}},
 }
+ANSWERS = {"hat": {"word": "Buy", "detail": "Donor for your helmet: Health", "note": "Needs an Essence Ember."}}
 
 
-def _build_content(change=lambda build, advice, cards, classes: None) -> str:
-    parts = deepcopy((BUILD, ADVICE, [SOLD_HAT], CLASSES))
+def _build_content(change=lambda build, advice, cards, classes, answers: None) -> str:
+    parts = deepcopy((BUILD, ADVICE, [SOLD_HAT], CLASSES, ANSWERS))
     change(*parts)
     return build_list_content(*parts)
 
@@ -87,13 +91,13 @@ def _build_content(change=lambda build, advice, cards, classes: None) -> str:
 @pytest.mark.parametrize(
     "change",
     [
-        lambda build, advice, cards, classes: advice["pieces"][0]["effects"][1].update(status="done"),
-        lambda build, advice, cards, classes: advice["cards"]["hat"].update(word="Buy back"),
-        lambda build, advice, cards, classes: advice["pieces"][0].update(done=2),
-        lambda build, advice, cards, classes: advice["pieces"][0]["effects"][0].update(isNow=True, wait=""),
-        lambda build, advice, cards, classes: cards[0].update(merchant="Bob"),
-        lambda build, advice, cards, classes: build.update(name="Tank"),
-        lambda build, advice, cards, classes: classes[0]["traits"][1].update(unlocked=True),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0]["effects"][1].update(status="done"),
+        lambda build, advice, cards, classes, answers: answers["hat"].update(word="Buy back"),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0].update(done=2),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0]["effects"][0].update(isNow=True),
+        lambda build, advice, cards, classes, answers: cards[0].update(merchant="Bob"),
+        lambda build, advice, cards, classes, answers: build.update(name="Tank"),
+        lambda build, advice, cards, classes, answers: classes[0]["traits"][1].update(unlocked=True),
     ],
     ids=["need", "word", "count", "ember", "merchant", "build", "trait"],
 )
@@ -104,8 +108,8 @@ def test_the_build_list_is_drawn_again_when_it_looks_different(change):
 @pytest.mark.parametrize(
     "change",
     [
-        lambda build, advice, cards, classes: cards.append({**SOLD_HAT, "id": "boots"}),
-        lambda build, advice, cards, classes: advice["pieces"][0]["effects"][1].update(note="Another reason"),
+        lambda build, advice, cards, classes, answers: cards.append({**SOLD_HAT, "id": "boots"}),
+        lambda build, advice, cards, classes, answers: advice["pieces"][0]["effects"][1].update(note="Another reason"),
     ],
     ids=["unrelated item", "reason that is not in the list"],
 )
@@ -114,7 +118,7 @@ def test_the_build_list_stays_when_it_looks_the_same(change):
 
 
 def test_without_an_active_build_the_list_says_so():
-    assert build_list_content(None, None, [SOLD_HAT], CLASSES) != _build_content()
+    assert build_list_content(None, None, [SOLD_HAT], CLASSES, ANSWERS) != _build_content()
 
 
 def _two_lists(tmp_path) -> tuple[KeyList, KeyList]:

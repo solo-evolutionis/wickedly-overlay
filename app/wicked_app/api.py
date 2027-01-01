@@ -33,7 +33,7 @@ from .local_only import LocalOnly
 from .lookup import enchantment_labels, lookup
 from .file_safety import safe_relative_name
 from .planner_link import read_planner_link
-from .pickups import OWN_PLACES, PickupOverlay, Pickups
+from .pickups import PickupOverlay, Pickups
 from .player_items import merchant_pictures, player_items
 from .save_import import (
     SAVE_IMPORT_MAX_BYTES,
@@ -48,10 +48,11 @@ from .settings import AppSettings, project_root
 from .shop_watch import ShopWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build
+from .builds import activate_build, build_advice, class_progress, delete_build, list_builds, name_effects, save_build, wearable_items
+from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
 from .game_rules import add_game_rules, read_game_rules
-from .highlights import OPTION_PREFIX, REASONS, highlight_reasons
+from .highlights import OPTION_PREFIX, REASONS, item_answers
 from .item_card import ItemCard, ScreenReader
 from .key_lists import KeyList, OpenList, build_list_content, shop_list_content
 from .unity_catalogue import extract_unity_qdb_catalogue
@@ -104,7 +105,6 @@ class OverlayRequest(BaseModel):
 
 
 SHOP_PLACES = {"shop", "trade"}
-HIGHLIGHT_PLACES = OWN_PLACES | SHOP_PLACES
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -252,25 +252,35 @@ def create_app(
     def lookup_route() -> dict[str, object]:
         return _cached_db_payload("lookup", (), lambda: lookup(connection))
 
-    def builds_payload() -> dict[str, object]:
-        cards = _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
+    def read_cards() -> list[dict[str, Any]]:
+        return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"]
+
+    def builds_payload(cards: list[dict[str, Any]]) -> dict[str, Any]:
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
         name_effects(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)))
         active = next((build for build in builds if build["active"]), None)
+        wearable = {build["id"]: wearable_items(build, cards) for build in builds}
+        protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
+        advice = build_advice(active, cards, classes, protected) if active else None
+        answers = item_answers(cards, advice, enabled_reasons())
+        if advice:
+            del advice["cards"]
         return {
             "builds": builds,
             "classes": classes,
-            "advice": build_advice(active, cards, classes) if active else None,
+            "advice": advice,
+            "answers": answers,
+            "donors": donors_by_effect(cards, set().union(*wearable.values())),
         }
 
     def changed_builds() -> dict[str, object]:
         draw_again()
-        return builds_payload()
+        return builds_payload(read_cards())
 
     @app.get("/api/builds")
     def builds_route() -> dict[str, object]:
-        return builds_payload()
+        return builds_payload(read_cards())
 
     @app.post("/api/builds")
     def save_build_route(request: BuildRequest) -> dict[str, object]:
@@ -390,16 +400,28 @@ def create_app(
 
     pickups = Pickups()
 
-    def cards_and_advice() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        return _cached_db_payload("player-items", (), lambda: player_items(connection))["items"], builds_payload()["advice"]
+    def cards_and_answers() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        cards = read_cards()
+        return cards, builds_payload(cards)["answers"]
+
+    def read_shops() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        cards, answers = cards_and_answers()
+        sold = [card for card in cards if card["place"] in SHOP_PLACES]
+        return sold, {card["key"]: answers[card["key"]] for card in sold}
+
+    def read_shop_list() -> str:
+        cards = read_cards()
+        payload = builds_payload(cards)
+        return shop_list_content(cards, payload["answers"], payload["advice"] is not None)
 
     def read_build_list() -> str:
-        payload = builds_payload()
+        cards = read_cards()
+        payload = builds_payload(cards)
         active = next((build for build in payload["builds"] if build["active"]), None)
-        return build_list_content(active, payload["advice"], cards_and_advice()[0], payload["classes"])
+        return build_list_content(active, payload["advice"], cards, payload["classes"], payload["answers"])
 
     def find_pickups() -> tuple[list[str], list[str]]:
-        found = pickups.find(*cards_and_advice(), enabled_reasons())
+        found = pickups.find(*cards_and_answers())
         return found if is_overlay_option_on("pickup-cards") else ([], [])
 
     def enabled_reasons() -> set[str]:
@@ -419,7 +441,7 @@ def create_app(
         make_key=lambda overlay: overlay.ListKeys(),
         taken_message="Another program uses F7. The controller buttons still work.",
         open_list=open_list,
-        read_content=lambda: shop_list_content(*cards_and_advice(), highlights_route()),
+        read_content=read_shop_list,
         is_on=is_overlay_option_on("shop-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
@@ -437,15 +459,15 @@ def create_app(
     )
     screen_reader = ScreenReader()
     item_card = ItemCard(
-        read_cards=lambda: cards_and_advice()[0],
-        read_reasons=lambda: highlights_route(),
+        read_cards=read_cards,
+        read_answers=lambda: cards_and_answers()[1],
         reader=screen_reader,
         is_on=is_overlay_option_on("item-card"),
         address=overlay_address or "",
         work_dir=paths.scratch / "item-card",
     )
     shop_watch = ShopWatch(
-        read_shops=lambda: ([card for card in cards_and_advice()[0] if card["place"] in SHOP_PLACES], highlights_route()),
+        read_shops=read_shops,
         reader=screen_reader,
         assets=paths.data_root,
         is_on=is_overlay_option_on("shop-highlights"),
@@ -541,12 +563,6 @@ def create_app(
             part.is_on = request.on
         draw_again()  # a reason can change what they all show
         return overlay_state()
-
-    @app.get("/api/highlights")
-    def highlights_route() -> dict[str, object]:
-        cards, advice = cards_and_advice()
-        worn, enabled = [card for card in cards if card["place"] == "equipped"], enabled_reasons()
-        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in HIGHLIGHT_PLACES}
 
     @app.post("/api/overlay/example")
     def overlay_example_route() -> dict[str, object]:

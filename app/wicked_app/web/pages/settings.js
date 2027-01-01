@@ -77,7 +77,7 @@ export function renderSettings(main) {
     box.addEventListener("change", async () => {
       try {
         status.overlay = await post("/api/overlay", { option, on: box.checked });
-        store.highlights = await request("/api/highlights");
+        store.builds = await request("/api/builds");
         showErrors();
         tell(`${name}: ${box.checked ? "on" : "off"}.`);
       } catch (error) {
