@@ -12,16 +12,19 @@ LOOK_SECONDS = 0.05
 LOOK_SECONDS_OUTSIDE_GAME = 0.5
 
 
-def shop_list_content(cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None) -> str:
+def shop_list_content(cards: Iterable[dict[str, Any]], advice: dict[str, Any] | None, reasons: dict[str, list[dict[str, Any]]]) -> str:
     """Everything that can change the list. Without a change the old picture is still right."""
     wanted = advice["cards"] if advice else {}
     offers = [card for card in cards if card["place"] in ("shop", "trade") or (card["place"] in ("sold", "reward") and card["id"] in wanted)]
-    trades = [card for card in offers if card["place"] == "trade" and (card["affordable"] or card["id"] in wanted)]
+    trades = [card for card in offers if card["place"] == "trade" and (card["affordable"] or card["id"] in wanted or reasons.get(card["key"]))]
     needed = Counter()
     for cost in (cost for card in trades for cost in card["price"]):
         needed[cost["name"]] += cost["count"]
     held = {cost["name"]: min(cost["held"], needed[cost["name"]]) for card in trades for cost in card["price"]}
-    offered = sorted((card["key"], card.get("affordable", False), wanted.get(card["id"], {}).get("detail", "")) for card in offers)
+    offered = sorted(
+        (card["key"], card.get("affordable", False), wanted.get(card["id"], {}).get("detail", ""), [reason["word"] for reason in reasons.get(card["key"], [])])
+        for card in offers
+    )
     return json.dumps([advice is not None, offered, held], sort_keys=True)
 
 

@@ -75,6 +75,7 @@ export function renderSettings(main) {
     box.addEventListener("change", async () => {
       try {
         status.overlay = await post("/api/overlay", { option, on: box.checked });
+        store.highlights = await request("/api/highlights");
         tell(`${label}: ${box.checked ? "on" : "off"}.`);
       } catch (error) {
         box.checked = !box.checked;
@@ -147,9 +148,9 @@ export function renderSettings(main) {
               return "Go to the game within a minute. The example appears at the right side.";
             }),
           ),
-          el("h3", {}, "Show a card for"),
+          el("h3", {}, "What is worth a look"),
           el("div", { class: "switches" }, status.overlay.highlights.map(reasonSwitch)),
-          el("p", { class: "group-note" }, cardRule()),
+          el("p", { class: "group-note" }, `The same reasons count for what shops sell, in Next stop and in the shop list. ${cardRule()}`),
         ),
       status.overlay.possible &&
         el(

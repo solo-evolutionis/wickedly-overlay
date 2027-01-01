@@ -102,6 +102,7 @@ class OverlayRequest(BaseModel):
     on: bool
 
 
+HIGHLIGHT_PLACES = OWN_PLACES | {"shop", "trade"}
 REVALIDATE = {"Cache-Control": "no-cache"}
 
 
@@ -401,7 +402,7 @@ def create_app(
     is_overlay_possible = overlay_address is not None and sys.platform == "win32"
     pickup_overlay = PickupOverlay(find_pickups=find_pickups, address=overlay_address or "", work_dir=paths.scratch / "overlay")
     shop_list = ShopList(
-        read_content=lambda: shop_list_content(*cards_and_advice()),
+        read_content=lambda: shop_list_content(*cards_and_advice(), highlights_route()),
         is_on=is_overlay_option_on("shop-list"),
         address=overlay_address or "",
         work_dir=paths.scratch / "shop-list",
@@ -493,17 +494,17 @@ def create_app(
             set_option(connection, request.option, request.on)
         if request.option == "shop-list":
             shop_list.is_on = request.on
-            shop_list.save_was_read()
         if request.option == "item-card":
             item_card.is_on = request.on
-            item_card.save_was_read()
+        for part in (shop_list, item_card):  # a switch can change what they show
+            part.save_was_read()
         return overlay_state()
 
     @app.get("/api/highlights")
     def highlights_route() -> dict[str, object]:
         cards, advice = cards_and_advice()
         worn, enabled = [card for card in cards if card["place"] == "equipped"], enabled_reasons()
-        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in OWN_PLACES}
+        return {card["key"]: highlight_reasons(card, worn, advice, enabled) for card in cards if card["place"] in HIGHLIGHT_PLACES}
 
     @app.post("/api/overlay/example")
     def overlay_example_route() -> dict[str, object]:

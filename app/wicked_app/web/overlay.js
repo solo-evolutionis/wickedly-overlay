@@ -1,15 +1,14 @@
-import { HAVE, adviceFor, effectLine, kindLine, slot, verdict } from "./card.js";
+import { HAVE, adviceFor, effectLine, kindLine, reasonsFor, slot, verdict } from "./card.js";
 import { el, plural } from "./dom.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
-import { loadStore, request, store } from "./store.js";
+import { loadStore, store } from "./store.js";
 
 await loadStore();
 const query = new URLSearchParams(location.search);
 const wanted = query.getAll("card");
-const reasons = query.has("list") ? {} : await request("/api/highlights");
 const example = () => {
   const mine = store.items.filter((card) => HAVE.has(card.place));
-  return mine.find((card) => reasons[card.key]?.length) ?? mine.find((card) => card.slot && card.effects.length) ?? mine[0];
+  return mine.find((card) => reasonsFor(card).length) ?? mine.find((card) => card.slot && card.effects.length) ?? mine[0];
 };
 const cards = wanted.length ? wanted.map((key) => store.items.find((card) => card.key === key)) : [example()];
 const rows = query.getAll("row").map((key) => store.items.find((card) => card.key === key)).filter(Boolean);
@@ -17,7 +16,7 @@ const more = Number(query.get("more"));
 const look = query.get("look");
 
 function pickup(card) {
-  const [first, ...others] = reasons[card.key] ?? [];
+  const [first, ...others] = reasonsFor(card);
   const top = [first, ...others].find((reason) => reason?.onEveryRoll);
   return el(
     "article",
@@ -36,7 +35,7 @@ function pickup(card) {
 }
 
 function pickupRow(card) {
-  const [first] = reasons[card.key] ?? [];
+  const [first] = reasonsFor(card);
   return el(
     "li",
     { class: `offer rarity-${card.rarity}` },
@@ -102,8 +101,8 @@ function shopList(stops, quiet) {
 
 async function showShopList() {
   const all = buildStops().map(({ name, cards, groups }) => {
-    const offers = [...groups.wanted, ...groups.payable, ...(store.builds.advice || name === "Items you sold" ? [] : groups.special.filter((card) => card.place === "shop"))];
-    const trades = [...groups.wanted.filter((card) => card.place === "trade"), ...groups.payable];
+    const offers = [...groups.wanted, ...groups.highlighted, ...groups.payable, ...(store.builds.advice || name === "Items you sold" ? [] : groups.special.filter((card) => card.place === "shop"))];
+    const trades = offers.filter((card) => card.place === "trade");
     return { name, offers, trades, rows: Math.min(MOST_ROWS, offers.length), isShop: cards.some((card) => ["shop", "trade", "later"].includes(card.place)) };
   });
   const stops = all.filter(({ offers }) => offers.length);

@@ -23,6 +23,8 @@ const STAT_ICONS = [
   [/barrier/, "barrier"], [/power/, "power"], [/damage/, "damage"],
 ];
 
+export const reasonsFor = (card) => store.highlights[card.key] ?? [];
+
 export const adviceFor = (card) => store.builds.advice?.cards[card.id] ?? null;
 
 export function kindLine(card) {
@@ -66,6 +68,8 @@ export function slot(card, size = "") {
 export function verdict(card) {
   const advice = adviceFor(card);
   if (advice) return [advice.word, card.place === "trade" ? priceText(card) : advice.detail];
+  const [first, ...others] = NOW.has(card.place) ? reasonsFor(card) : [];
+  if (first) return [first.word, card.place === "trade" ? priceText(card) : others.map((reason) => reason.word).join(", ")];
   if (card.place === "trade") return card.affordable ? ["You can pay", priceText(card)] : ["Not yet", priceText(card)];
   if (card.place === "shop" && card.gear && store.builds.advice?.total) return ["Skip", "Not in your build"];
   return [card.rollWord, card.owned && !HAVE.has(card.place) ? `You own ${card.owned}` : ""];

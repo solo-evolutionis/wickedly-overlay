@@ -92,6 +92,17 @@ def test_better_compares_the_same_kind_of_item_only():
     assert is_better(new, {**new}) is False
 
 
+def test_a_higher_item_level_counts_for_the_same_kind_without_enchantments():
+    worn = [_card("old", level=5), _card("club", slot="weapon", type="Club", level=5)]
+
+    [reason] = highlight_reasons(_card("new", level=6), worn, None, set(REASONS))
+    assert (reason["name"], reason["word"], reason["detail"]) == ("higher-level", "Item level 6, yours is 5", "You wear Old")
+    assert _names(_card("new", level=5), worn) == []
+    assert _names(_card("sword", slot="weapon", type="Sword", level=6), worn) == []
+    assert _names(_card("clay", slot=None, level=6), [_card("odd", slot=None, level=1)]) == []
+    assert _names(_card("new", level=6), worn, enabled=set(REASONS) - {"higher-level"}) == []
+
+
 def test_a_ring_is_compared_with_each_worn_ring():
     rings = [_card(name, _effect("health", score), slot="ring") for name, score in (("good", 50), ("weak", 10))]
 
