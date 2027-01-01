@@ -1,42 +1,91 @@
 from __future__ import annotations
 
+import json
+import re
 from collections import Counter
+from difflib import get_close_matches
 from functools import lru_cache
 from itertools import takewhile
 from operator import itemgetter, mul
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, NamedTuple
 
 from PIL import Image, ImageStat
 
+from .game_ui import PLACE_IN_CANVAS
 
-# The places in the shop of the game, in pixels of a picture of 2000 x 1125. They are the same for every merchant.
+
+# Everything on the screen of the game, in pixels of a picture of 2000 x 1125.
 SHAPE = (2000, 1125)
-TABS = (560, 145, 1120, 205)
-GRID = (586, 205, 1046, 905)
-COLUMNS, ROWS = 5, 7
-FIRST_ITEM = (636, 259)  # the middle of the first item
-ITEM_STEP = (89.6, 97.8)
-ITEM_SIZE = 84
-ICON_SCALE = 0.187  # from the picture in the game files to the picture in the shop
+BAG_TAB = (95, 120, 545, 160)
+BUTTONS = (90, 1036, 720, 1080)
+READ_ZOOM = 1.5
+SLOT = (80, 83)
+SLOT_STEP = (89.6, 97.8)
+PICTURE_MIDDLE = (40.2, 41.3)  # of an item picture, from the left top of its slot
+CANVAS_SIZE = 96  # a picture in the game files, with the clear part around it
+ITEM_SIZE = 84  # the part of it that no other item covers
+GRID_MARGIN = 10
 
-TAB_NAMES = {"stock", "buyback"}  # only a shop has both. The name of the merchant is not on the screen
+CANVAS_PIXELS = 512  # of nearly every picture in the game files
 SMALL = 21  # small pictures are enough to tell items apart, and fast
-NUDGES = [(across, down) for across in (0, -4, 4) for down in (-2, 2, 6, -6, 10)]  # not every picture is exactly in the middle
-QUICK_NUDGES = 5  # only up and down, enough to tell shops apart
+NUDGES = ((0, 0), (0, -1.5), (0, 1.5))
 LEAST_DETAIL = 8  # an empty place shows only the dim world behind it
 LEAST_BLUE = 18  # behind a magical item, more blue than red
-SAME_ITEM = 0.6
+LEAST_AROUND = 8  # so many points must be clear to see the colour behind an item
+SAME_ITEM = 0.82
 SAME_SHOP = 0.6
 SHOP_LEAD = 0.1  # how much better the shop must fit than the next one
 LEAST_ITEMS = 2  # enough to know a shop whose other items were just sold
+SAME_BUTTON = 0.8  # the text reader can miss a letter
+SAME_TAB = 0.7
 
 Area = tuple[int, int, int, int]
+Card = dict[str, Any]
 Icon = tuple[Callable[[bytes], tuple[int, ...]], list[float], float, list[int]]
 
 
-def part_of_shop(game: Area, part: Area) -> Area | None:
-    """A part of the shop in screen pixels. None when the game is not 16:9, because then the places are not known."""
+class ItemGrid(NamedTuple):
+    """Slots of the same size next to each other. The first one is at the left top."""
+
+    cards: str
+    left: float
+    top: float
+    columns: int
+    rows: int
+
+    def slot(self, place: int) -> tuple[float, float]:
+        row, column = divmod(place, self.columns)
+        return self.left + column * SLOT_STEP[0], self.top + row * SLOT_STEP[1]
+
+
+class ScreenLayout(NamedTuple):
+    """One screen of the game that shows items. Its button is in the line at the bottom left, and on no other screen."""
+
+    button: str
+    grids: tuple[ItemGrid, ...]
+
+    def area(self) -> Area:
+        """The part of the screen with all its items."""
+        corners = [corner for grid in self.grids for corner in (grid.slot(0), grid.slot(grid.columns * grid.rows - 1))]
+        lefts, tops = zip(*corners)
+        return (
+            round(min(lefts)) - GRID_MARGIN,
+            round(min(tops)) - GRID_MARGIN,
+            round(max(lefts)) + SLOT[0] + GRID_MARGIN,
+            round(max(tops)) + SLOT[1] + GRID_MARGIN,
+        )
+
+
+STOCK, BAG = "stock", "bag"
+SHOP = ScreenLayout("buyback", (ItemGrid(STOCK, 596.2, 216.5, 5, 7), ItemGrid(BAG, 101.5, 218.5, 5, 7)))  # the button opens the other tab
+BUYBACK = ScreenLayout("stock", ())
+LAYOUTS = (SHOP, BUYBACK)
+BAG_TABS = ("equipment", "other")  # the other tabs were never seen
+
+
+def part_of_screen(game: Area, part: Area) -> Area | None:
+    """A part of the game in screen pixels. None when the game is not 16:9, because then the places are not known."""
     left, top, right, bottom = game
     scale = (bottom - top) / SHAPE[1]
     if abs((right - left) - SHAPE[0] * scale) > 2:
@@ -44,103 +93,132 @@ def part_of_shop(game: Area, part: Area) -> Area | None:
     return round(left + part[0] * scale), round(top + part[1] * scale), round(left + part[2] * scale), round(top + part[3] * scale)
 
 
-def is_shop_on_screen(lines: Iterable[tuple[str, int, int]]) -> bool:
-    return TAB_NAMES <= {word for text, _left, _top in lines for word in text.casefold().split()}
+def text_picture(bag_tab: Image.Image, buttons: Image.Image) -> Image.Image:
+    """Both texts in one picture, because reading one picture is faster than two."""
+    parts = [
+        picture.resize((round((area[2] - area[0]) * READ_ZOOM), round((area[3] - area[1]) * READ_ZOOM)), Image.Resampling.BICUBIC)
+        for picture, area in ((bag_tab, BAG_TAB), (buttons, BUTTONS))
+    ]
+    joined = Image.new("RGB", (max(part.width for part in parts), sum(part.height for part in parts)))
+    joined.paste(parts[0], (0, 0))
+    joined.paste(parts[1], (0, parts[0].height))
+    return joined
 
 
-def item_area(place: int) -> tuple[float, float, float, float]:
-    """One item, from the left top of the grid."""
-    row, column = divmod(place, COLUMNS)
-    left = FIRST_ITEM[0] - GRID[0] + column * ITEM_STEP[0] - ITEM_SIZE / 2
-    top = FIRST_ITEM[1] - GRID[1] + row * ITEM_STEP[1] - ITEM_SIZE / 2
-    return left, top, left + ITEM_SIZE, top + ITEM_SIZE
+def read_layout(lines: Iterable[tuple[str, int, int]]) -> tuple[ScreenLayout | None, str | None]:
+    """The open screen and the open tab of the bag, from the lines in the text picture. None for what the app does not know."""
+    border = (BAG_TAB[3] - BAG_TAB[1]) * READ_ZOOM
+    lines = [(text.casefold(), top) for text, _left, top in lines]
+    buttons = re.findall(r"[a-z]+", " ".join(text for text, top in lines if top >= border))
+    tab = re.sub(r"[^a-z]", "", "".join(text for text, top in lines if top < border).replace("0", "o"))
+    layout = next((layout for layout in LAYOUTS if get_close_matches(layout.button, buttons, 1, SAME_BUTTON)), None)
+    return layout, next(iter(get_close_matches(tab, BAG_TABS, 1, SAME_TAB)), None)
 
 
-class ShopGrid:
-    """One picture of the stock in the shop on the screen."""
+class SeenGrid:
+    """One picture of the items in a grid. The picture shows the whole area of the layout."""
 
-    def __init__(self, picture: Image.Image, assets: Path) -> None:
+    def __init__(self, picture: Image.Image, area: Area, grid: ItemGrid, assets: Path) -> None:
         self._assets = assets
         self._picture = picture.convert("RGB")
-        self._scale = picture.width / (GRID[2] - GRID[0])
+        self._area = area
+        self._grid = grid
+        self._scale = picture.width / (area[2] - area[0])
+        self._icons: dict[str, Icon | None] = {}
         self._fits: dict[tuple[int, str], float] = {}
-        self._places: list[list[bytes]] = []
-        for place in range(COLUMNS * ROWS):
+        self._places: dict[int, list[bytes]] = {}
+        for place in range(grid.columns * grid.rows):
             views = [self._small(place, across, down) for across, down in NUDGES]
-            if ImageStat.Stat(views[0].convert("L")).stddev[0] < LEAST_DETAIL:
-                break
-            self._places.append([view.tobytes() for view in views])
+            if ImageStat.Stat(views[0].convert("L")).stddev[0] >= LEAST_DETAIL:
+                self._places[place] = [view.tobytes() for view in views]
 
-    def merchant(self, cards: Iterable[dict[str, Any]]) -> str | None:
+    def merchant(self, cards: Iterable[Card]) -> str | None:
         """The merchant whose items have the same pictures as the items on the screen."""
         images: dict[str, set[str]] = {}
         for card in cards:
-            if card["image"] and _icon(self._assets / card["image"]):
+            if card["image"] and self._icon(card["image"]):
                 images.setdefault(card["merchant"], set()).add(card["image"])
-        nearest = sorted(images, key=self._scores(images, self._quick_fit).get, reverse=True)[:2]
-        scores = self._scores({merchant: images[merchant] for merchant in nearest}, self._fit)
-        best = max(scores, key=scores.get, default=None)
-        others = [score for merchant, score in scores.items() if merchant != best]
-        if best and scores[best] >= max([SAME_SHOP, *(score + SHOP_LEAD for score in others)]):
+        scores = self._scores(images)
+        best, *others = sorted(scores, key=scores.get, reverse=True) or [None]
+        if best and scores[best] >= max([SAME_SHOP, *(scores[other] + SHOP_LEAD for other in others)]):
             return best
         return self._merchant_of_the_first_items(images)
 
     def _merchant_of_the_first_items(self, images: dict[str, set[str]]) -> str | None:
         """Items that you buy leave the screen before they leave the save. The items that are left move to the first places."""
         known = {
-            merchant: sum(1 for _ in takewhile(lambda place: any(self._fit(place, image) >= SAME_ITEM for image in sold), range(len(self._places))))
+            merchant: sum(1 for _ in takewhile(lambda place: any(self._fit(place, image) >= SAME_ITEM for image in sold), sorted(self._places)))
             for merchant, sold in images.items()
         }
         most = max(known.values(), default=0)
         best = [merchant for merchant, count in known.items() if count == most]
         return best[0] if most >= LEAST_ITEMS and len(best) == 1 else None
 
-    def _scores(self, images: dict[str, set[str]], read_fit: Callable[[int, str], float]) -> dict[str, float]:
+    def _scores(self, images: dict[str, set[str]]) -> dict[str, float]:
         """How much of the stock of each merchant is on the screen. What shines through the empty places does not matter."""
-        places = range(len(self._places))
-        best = {image: max((read_fit(place, image) for place in places), default=0) for image in set().union(*images.values())}
+        best = {image: max((self._fit(place, image) for place in self._places), default=0) for image in set().union(*images.values())}
         return {merchant: sum(best[image] for image in sold) / len(sold) for merchant, sold in images.items()}
 
-    def items(self, cards: Iterable[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
-        """The items at each place. Items that look the same share their places. A place that is not sure is left out."""
-        by_image: dict[str, list[dict[str, Any]]] = {}
+    def items(self, cards: Iterable[Card]) -> dict[int, list[Card]]:
+        """The cards that each place can be. Items that look the same share their places. A place that is not sure is left out."""
+        by_image: dict[str, list[Card]] = {}
         for card in cards:
             if card["image"]:
                 by_image.setdefault(card["image"], []).append(card)
-        fits = sorted(((self._fit(place, image), place, image) for place in range(len(self._places)) for image in by_image), reverse=True)
-        left = Counter({image: len(same) for image, same in by_image.items()})
-        found: dict[int, list[dict[str, Any]]] = {}
-        for fit, place, image in fits:
-            if fit < SAME_ITEM:
-                break
-            if place not in found and left[image]:
-                left[image] -= 1
-                found[place] = self._with_this_colour(place, by_image[image])
-        return found
+        places: dict[tuple[str, ...], list[int]] = {}
+        for place in self._places:
+            if images := tuple(image for image in by_image if self._fit(place, image) >= SAME_ITEM):
+                places.setdefault(images, []).append(place)
+        found: dict[int, list[Card]] = {}
+        for images, same_places in places.items():
+            found |= self._with_their_colour(same_places, [card for image in images for card in by_image[image]])
+        return dict(sorted(found.items()))
 
-    def _with_this_colour(self, place: int, cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        if len({card["rarity"] == "common" for card in cards}) == 1:
-            return cards
-        pixels = self._small(place, 0, 0).tobytes()
-        blues = sorted(pixels[start + 2] - pixels[start] for start in _icon(self._assets / cards[0]["image"])[3])
-        is_common = not blues or blues[len(blues) // 2] < LEAST_BLUE
-        return [card for card in cards if (card["rarity"] == "common") == is_common]
+    def _with_their_colour(self, places: list[int], cards: list[Card]) -> dict[int, list[Card]]:
+        """The blue behind a magical item tells it from its twin. A blue world can do the same, so the numbers must be right too."""
+        magical = [card for card in cards if card["rarity"] == "magical"]
+        others = [card for card in cards if card["rarity"] != "magical"]
+        blue = {place: self._is_blue(place, cards[0]["image"]) for place in places}
+        if None in blue.values() or len(places) != len(cards) or sum(blue.values()) != len(magical):
+            return {place: cards for place in places}
+        return {place: magical if blue[place] else others for place in places}
 
-    def _small(self, place: int, across: int, down: int) -> Image.Image:
-        left, top, right, bottom = item_area(place)
-        box = [(edge + nudge) * self._scale for edge, nudge in zip((left, top, right, bottom), (across, down, across, down))]
+    def _is_blue(self, place: int, image: str) -> bool | None:
+        pixels = self._places[place][0]
+        blues = sorted(pixels[start + 2] - pixels[start] for start in self._icon(image)[3])
+        return blues[len(blues) // 2] >= LEAST_BLUE if len(blues) >= LEAST_AROUND else None
+
+    def _small(self, place: int, across: float, down: float) -> Image.Image:
+        left, top = self._grid.slot(place)
+        left += PICTURE_MIDDLE[0] - ITEM_SIZE / 2 + across - self._area[0]
+        top += PICTURE_MIDDLE[1] - ITEM_SIZE / 2 + down - self._area[1]
+        box = [edge * self._scale for edge in (left, top, left + ITEM_SIZE, top + ITEM_SIZE)]
         return self._picture.resize((SMALL, SMALL), Image.Resampling.BOX, box=box)
 
-    def _quick_fit(self, place: int, image: str) -> float:
-        icon = _icon(self._assets / image)
-        return max(_likeness(view, icon) for view in self._places[place][:QUICK_NUDGES]) if icon else -1.0
+    def _icon(self, image: str) -> Icon | None:
+        if image not in self._icons:
+            path = self._assets / image
+            self._icons[image] = _read_icon(path, path.stat().st_mtime_ns) if path.is_file() else None
+        return self._icons[image]
 
     def _fit(self, place: int, image: str) -> float:
         """How much the place looks like the picture, from -1 to 1. Light and dark do not matter."""
         if (place, image) not in self._fits:
-            icon = _icon(self._assets / image)
+            icon = self._icon(image)
             self._fits[place, image] = max(_likeness(pixels, icon) for pixels in self._places[place]) if icon else -1.0
         return self._fits[place, image]
+
+
+def sure_marks(found: dict[int, list[Card]], marks: dict[str, str | None]) -> dict[int, str]:
+    """The mark of each place. Items that look the same get one only when they all have it, and when none of them is new to the app."""
+    keys = {place: tuple(card["key"] for card in cards) for place, cards in found.items()}
+    times = Counter(keys.values())
+    sure = {}
+    for place, same in keys.items():
+        answers = {marks[key] for key in same}
+        if len(answers) == 1 and None not in answers and times[same] <= len(same):
+            sure[place] = answers.pop()
+    return sure
 
 
 def _likeness(pixels: bytes, icon: Icon) -> float:
@@ -151,15 +229,15 @@ def _likeness(pixels: bytes, icon: Icon) -> float:
 
 
 @lru_cache(maxsize=1024)
-def _icon(path: Path) -> Icon | None:
+def _read_icon(path: Path, _changed: int) -> Icon | None:
     """A small picture of an item, ready to compare. Its clear parts do not count, and the corner with the level or number neither."""
-    if not path.is_file():
-        return None
-    side = round(ITEM_SIZE / ICON_SCALE)
     with Image.open(path) as picture:
-        whole = Image.new("RGBA", (side, side))
-        whole.paste(picture.convert("RGBA"), ((side - picture.width) // 2, (side - picture.height) // 2))
-    small = whole.resize((SMALL, SMALL), Image.Resampling.BOX)
+        centred = ((CANVAS_PIXELS - picture.width) // 2, (CANVAS_PIXELS - picture.height) // 2, CANVAS_PIXELS, CANVAS_PIXELS)
+        left, top, width, height = json.loads(picture.info.get(PLACE_IN_CANVAS, "null")) or centred
+        canvas = Image.new("RGBA", (width, height))
+        canvas.paste(picture.convert("RGBA"), (left, top))
+    side = (1 - ITEM_SIZE / CANVAS_SIZE) / 2
+    small = canvas.resize((SMALL, SMALL), Image.Resampling.BOX, box=(width * side, height * side, width * (1 - side), height * (1 - side)))
     corner = SMALL * 0.62
     pixels = [(index, index % SMALL, index // SMALL, small.getpixel((index % SMALL, index // SMALL))) for index in range(SMALL * SMALL)]
     shown = [(index, colour) for index, x, y, colour in pixels if colour[3] > 200 and not (x > corner and y > corner)]
@@ -168,5 +246,5 @@ def _icon(path: Path) -> Icon | None:
     colours = [value for _index, colour in shown for value in colour[:3]]
     average = sum(colours) / len(colours)
     colours = [value - average for value in colours]
-    around = [index * 3 for index, x, y, colour in pixels if colour[3] < 5 and 2 < x < SMALL - 3 and 2 < y < SMALL - 3]
+    around = [index * 3 for index, x, y, colour in pixels if colour[3] < 5 and 2 < x < SMALL - 3 and 2 < y < SMALL - 3 and not (x > corner and y > corner)]
     return itemgetter(*(index * 3 + part for index, _colour in shown for part in range(3))), colours, sum(map(mul, colours, colours)) ** 0.5, around

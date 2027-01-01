@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import os
 import re
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable
+
+from PIL.PngImagePlugin import PngInfo
 
 from .merchants import RESTOCK_NAME, readable_name
 
@@ -37,6 +41,8 @@ FONTS = {
 }
 LARGEST_FACE = (320, 320)
 LARGEST_ACTIVITY_PICTURE = (160, 160)
+PLACE_IN_CANVAS = "place"  # in the PNG file: left, top, and the size of the whole picture with the clear part around it
+TRIES_TO_REPLACE = 20
 
 
 class PictureWriter:
@@ -60,16 +66,26 @@ class PictureWriter:
     def needs(self, path: Path) -> bool:
         return path not in self._paths and (self._replace or not path.exists())
 
-    def save(self, image: Any, path: Path) -> None:
+    def save(self, image: Any, path: Path, place: list[int] | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._paths.add(path)
-        self._saves.append(self._pool.submit(_save_picture, image, path))
+        self._saves.append(self._pool.submit(_save_picture, image, path, place))
 
 
-def _save_picture(image: Any, path: Path) -> None:
+def _save_picture(image: Any, path: Path, place: list[int] | None) -> None:
     unfinished = path.with_suffix(".part")
-    image.save(unfinished, format="PNG")
-    unfinished.replace(path)
+    details = PngInfo()
+    if place:
+        details.add_text(PLACE_IN_CANVAS, json.dumps(place))
+    image.save(unfinished, format="PNG", pnginfo=details)
+    for tries_left in reversed(range(TRIES_TO_REPLACE)):
+        try:
+            unfinished.replace(path)
+            return
+        except PermissionError:  # a page of the app shows the old picture at this moment
+            if tries_left == 0:
+                raise
+            time.sleep(0.1)
 
 
 def export_game_ui(objects: Iterable[Any], output_root: Path, pictures: PictureWriter) -> list[str]:

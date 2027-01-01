@@ -109,3 +109,17 @@ def test_an_item_above_your_level_waits():
 
     assert advice["wearNow"] == []
     assert (advice["cards"]["hood"]["word"], advice["cards"]["hood"]["note"]) == ("Keep", "Your level is 5. You can wear it at level 8.")
+
+
+def test_a_step_has_the_mark_of_its_item():
+    worn = _card("crest", place="equipped", gemSlots=1)
+    ruby, hat = _card("ruby", slot=None, gear=False), _card("hat", gems=["ruby"], gemSlots=1)
+    focus, ember = {"key": "focus", "label": "Focus"}, _card("Essence Ember", slot=None, gear=False)
+    cases = [
+        ([_crest()], [_card("crest")]),
+        ([_crest(gems=[RUBY])], [worn, ruby]),
+        ([_crest(gems=[RUBY])], [worn, hat]),
+        ([_crest(effects=[focus])], [_card("crest", _effect("armour"), place="equipped"), _card("mitts", _effect("focus"), slot="gloves"), ember]),
+    ]
+
+    assert [[step["mark"] for step in _advice(*case)["steps"]] for case in cases] == [["wear"], ["part"], ["gem"], ["donor"]]

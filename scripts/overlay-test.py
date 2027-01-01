@@ -117,7 +117,7 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=8, help="how long the card stays without --measure")
     parser.add_argument("--measure", action="store_true", help="measure the frame rate with and without the card")
     parser.add_argument("--draw", action="store_true", help="also draw the card again and again while it is shown, with --measure")
-    parser.add_argument("--shop", action="store_true", help="switch the highlights in the shop on and off instead of showing a card, with --measure")
+    parser.add_argument("--shop", action="store_true", help="switch the marks in the shop and the bag on and off instead of showing a card, with --measure")
     arguments = parser.parse_args()
     game = find_game()
     if game is None:
@@ -196,7 +196,7 @@ def run(arguments: argparse.Namespace, game: int) -> None:
         except ValueError as error:
             raise SystemExit(f"No result: {error}.") from error
         for name, found in result.items():
-            print(f"{name:>8} {'the highlights' if arguments.shop else 'the card'}: {found['fps']} fps, slowest 1%: {found['slowest1PercentFps']} fps")
+            print(f"{name:>8} {'the marks' if arguments.shop else 'the card'}: {found['fps']} fps, slowest 1%: {found['slowest1PercentFps']} fps")
             print(f"         per part {found['blocks']}, slowest 1% {found['slowestBlocks']}")
         print("Result: the overlay is fast enough." if is_fast_enough(result) else "Result: the overlay makes the game slower.")
 

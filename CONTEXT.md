@@ -56,6 +56,14 @@ _Avoid_: Recommended, good item
 What to do with one item, and why. Every page and every card over the game shows the same answer.
 _Avoid_: Verdict, recommendation
 
+**Mark**:
+The lines and the sign on the slot of an item that show its answer. An item that the app is not sure about gets no mark.
+_Avoid_: Highlight, gold frame
+
+**Sign**:
+The small picture of an answer: a tick to wear, a plus for a part of your build, a flame for a donor, a gem to take out. It is in the mark and before the word.
+_Avoid_: Icon, badge
+
 **Wear**:
 The item is for your build as it is, for good or until you have the item that the build names.
 

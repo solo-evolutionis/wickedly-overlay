@@ -1,4 +1,5 @@
 import { el, isNarrow, plural } from "./dom.js";
+import { slotMark } from "./marks.js";
 import { isNew, store } from "./store.js";
 
 export const HAVE = new Set(["equipped", "bag", "stash", "quest"]);
@@ -33,6 +34,17 @@ export const reasonsFor = (card) => answerFor(card).reasons;
 // The answer of Python, when it comes from the build. The switches in Settings do not change it.
 export const adviceFor = (card) => (["wear", "part", "donor", "gem"].includes(answerFor(card).kind) ? answerFor(card) : null);
 
+// What you wear needs no mark, and what you have is no offer to look at.
+function markFor(card) {
+  const { kind } = answerFor(card);
+  return card.place === "equipped" || (kind === "look" && HAVE.has(card.place)) ? null : kind;
+}
+
+export function wantedClass(card) {
+  const advice = adviceFor(card);
+  return advice ? ` is-wanted${["donor", "gem"].includes(advice.kind) ? " is-taken-out" : ""}` : "";
+}
+
 // The lists show an item for the build only when that reason is on in Settings.
 export const isForBuild = (card) => reasonsFor(card).some(({ name }) => ["build", "donor"].includes(name));
 
@@ -66,11 +78,13 @@ export function missingText(card) {
 }
 
 export function slot(card, size = "") {
+  const mark = markFor(card);
   return el(
     "span",
     { class: `slot rarity-${card.rarity ?? "common"} ${size}` },
     card.image ? el("img", { src: `/${card.image}`, alt: "", loading: "lazy" }) : el("span", { class: "slot-letter" }, card.name[0]),
     card.quantity > 1 ? el("span", { class: "quantity" }, String(card.quantity)) : null,
+    mark && slotMark(mark),
   );
 }
 
@@ -88,7 +102,7 @@ export function itemRow(card, onselect, title = null) {
   const [word, detail] = verdict(card);
   return el(
     "button",
-    { type: "button", class: `item-row rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    { type: "button", class: `item-row rarity-${card.rarity}${wantedClass(card)}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
     slot(card),
     el(
       "span",
@@ -105,7 +119,7 @@ export function itemRow(card, onselect, title = null) {
 export function itemTile(card, onselect) {
   return el(
     "button",
-    { type: "button", class: `item-tile rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
+    { type: "button", class: `item-tile rarity-${card.rarity}${wantedClass(card)}`, "data-card": card.key, onclick: (event) => onselect(card, event.currentTarget) },
     slot(card, "slot-tile"),
     el("span", { class: "item-name" }, card.name, newTag(card)),
     adviceFor(card) && el("strong", { class: loudness(adviceFor(card).word) }, adviceFor(card).word),
@@ -192,7 +206,7 @@ export function itemPanel(card, extra = null) {
     placeLine(card) &&
       el(
         "div",
-        { class: "call" },
+        { class: `call${wantedClass(card)}` },
         advice && el("strong", { class: loudness(advice.word) || "advice" }, `${advice.word}. ${advice.detail}`),
         note && el("span", {}, note),
         el("strong", {}, placeLine(card)),

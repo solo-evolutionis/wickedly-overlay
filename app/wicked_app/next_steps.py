@@ -27,25 +27,26 @@ def next_steps(
 ) -> list[dict[str, Any]]:
     """The few things to do first for the build. The pages and the list over the game only show them."""
     by_id = {card["id"]: card for card in cards}
-    found: list[tuple[tuple[int, bool], Step, str]] = []
+    found: list[tuple[tuple[int, bool], Step, str, str]] = []  # the last one is the mark of the step
     for piece, needs in zip(pieces, shown):
         base = by_id.get(needs["base"]["cardId"])
         is_owned = needs["base"]["status"] == "done"
         has_room = is_owned and base["gemSlots"] > len(base["gems"])
-        found += [((step.order, False), step, needs["name"]) for step in _base_steps(piece, needs["base"], base, sources)]
-        for needs_of_kind, steps_of, is_ready in (
-            (needs["effects"], _effect_steps, is_owned),
-            (needs["gems"], _gem_steps, has_room),
-            (needs["runes"], _rune_steps, is_owned),
+        found += [((step.order, False), step, needs["name"], "wear") for step in _base_steps(piece, needs["base"], base, sources)]
+        for needs_of_kind, steps_of, is_ready, mark in (
+            (needs["effects"], _effect_steps, is_owned, "donor"),
+            (needs["gems"], _gem_steps, has_room, "part"),
+            (needs["runes"], _rune_steps, is_owned, "part"),
         ):
             for need in needs_of_kind:
                 for step in steps_of(need, by_id.get(need.get("cardId")), sources):
                     if is_ready or step.order != GEM:  # without the item or a free slot, the gem has no place to go
-                        found.append(((step.order, not is_ready), step, needs["name"]))
-    found += [((step.order, True), step, "") for trait in traits for step in _unlock_steps(trait)]
+                        is_inside = mark == "part" and step.card is not None and step.card["name"] != need["name"]
+                        found.append(((step.order, not is_ready), step, needs["name"], "gem" if is_inside else mark))
+    found += [((step.order, True), step, "", "part") for trait in traits for step in _unlock_steps(trait)]
 
     chosen: dict[str, dict[str, Any]] = {}
-    for (order, _waits), step, piece_name in sorted(found, key=lambda entry: _urgency(*entry[0])):
+    for (order, _waits), step, piece_name, mark in sorted(found, key=lambda entry: _urgency(*entry[0])):
         if order == LUCK and any(other["order"] != LUCK for other in chosen.values()):
             break
         chosen.setdefault(
@@ -56,6 +57,7 @@ def next_steps(
                 "name": step.name,
                 "where": step.where,
                 "piece": piece_name,
+                "mark": mark,
                 "cardId": step.card["id"] if step.card else None,
             },
         )

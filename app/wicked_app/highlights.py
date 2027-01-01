@@ -55,6 +55,12 @@ def is_for_build(answer: dict[str, Any]) -> bool:
     return any(reason["name"] in BUILD_REASONS for reason in answer["reasons"])
 
 
+def mark_over_game(card: dict[str, Any], answer: dict[str, Any]) -> str | None:
+    """The mark on the slot of this item. "Worth a look" is for shops only, or the bag fills with gold lines."""
+    is_shown = is_for_build(answer) if card["place"] == "bag" else bool(answer["reasons"])
+    return answer["kind"] if is_shown else None
+
+
 def _word_without_reason(card: dict[str, Any], is_outside_build: bool) -> tuple[str, str]:
     if card["place"] == "trade":
         return ("You can pay" if card["affordable"] else "Not yet"), ""

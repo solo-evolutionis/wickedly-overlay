@@ -121,7 +121,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 8  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 9  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -331,7 +331,7 @@ def create_app(
         result = extract_unity_qdb_catalogue(
             bundle_dir,
             assets_root=paths.assets,
-            replace_pictures=_is_other_game_build(),
+            replace_pictures=_has_older_pictures(),
         )
         if not result.items:
             raise HTTPException(
@@ -369,11 +369,13 @@ def create_app(
             yield writer
         with database_lock:
             _invalidate_route_cache()
+        shop_watch.save_was_read()  # it keeps the cards until they change
 
-    def _is_other_game_build() -> bool:
+    def _has_older_pictures() -> bool:
         with database_lock:
-            catalogue_build = recorded_game_build(connection, "catalogue")
-        return catalogue_build not in (None, installed_build_number(app_settings.game_install))
+            catalogue_build, catalogue_format = (recorded_game_build(connection, subject) for subject in ("catalogue", "catalogue-format"))
+        newest = (installed_build_number(app_settings.game_install), CATALOGUE_FORMAT)
+        return catalogue_build is not None and (catalogue_build, catalogue_format) != newest
 
     def newest_saves() -> list[Path]:
         if app_settings.save_root is None:
@@ -416,10 +418,10 @@ def create_app(
         cards = read_cards()
         return cards, builds_payload(cards)["answers"]
 
-    def read_shops() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    def read_shops_and_bag() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
         cards, answers = cards_and_answers()
-        sold = [card for card in cards if card["place"] in SHOP_PLACES]
-        return sold, {card["key"]: answers[card["key"]] for card in sold}
+        shown = [card for card in cards if card["place"] in {*SHOP_PLACES, "bag"}]
+        return shown, {card["key"]: answers[card["key"]] for card in shown}
 
     def read_shop_list() -> str:
         cards = read_cards()
@@ -484,7 +486,7 @@ def create_app(
         work_dir=paths.scratch / "item-card",
     )
     shop_watch = ShopWatch(
-        read_shops=read_shops,
+        read_cards=read_shops_and_bag,
         read_keys=keys_on,
         reader=screen_reader,
         owners=owners,

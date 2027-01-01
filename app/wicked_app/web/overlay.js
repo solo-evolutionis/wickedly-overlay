@@ -1,5 +1,6 @@
-import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, stepPiece, verdict } from "./card.js";
+import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, stepPiece, verdict, wantedClass } from "./card.js";
 import { el, plural } from "./dom.js";
+import { sign } from "./marks.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
 import { loadStore, store } from "./store.js";
 
@@ -35,15 +36,15 @@ function pickup(card, shown) {
   const top = [first, ...others].find((reason) => reason?.onEveryRoll);
   return el(
     "article",
-    { class: `pickup rarity-${card.rarity}${top ? ` is-${top.name}` : ""}` },
+    { class: `pickup rarity-${card.rarity}${wantedClass(card)}${top ? ` is-${top.name}` : ""}` },
     el(
       "div",
       { class: "pickup-head" },
       slot(card),
       el("div", {}, el("h2", {}, card.name), el("p", { class: "panel-kind" }, kindLine(card))),
     ),
-    !first && el("p", { class: "pickup-word" }, word || "Nothing to roll on this item", detail && el("small", {}, detail)),
-    first && el("p", { class: `pickup-word is-${first.name}` }, word, first.detail && el("small", {}, first.detail)),
+    !first && el("p", { class: "pickup-word" }, sign(answerFor(card).kind), word || "Nothing to roll on this item", detail && el("small", {}, detail)),
+    first && el("p", { class: `pickup-word is-${first.name}` }, sign(answerFor(card).kind), word, first.detail && el("small", {}, first.detail)),
     note && el("p", { class: "panel-note" }, note),
     shown.effects > 0 && el("ul", { class: "effects" }, card.effects.slice(0, shown.effects).map(effectLine)),
     shown.reasons > 0 && el("ul", { class: "pickup-reasons" }, others.slice(0, shown.reasons).map((reason) => el("li", {}, el("strong", {}, reason.word), reason.detail && el("small", {}, reason.detail)))),
@@ -67,10 +68,10 @@ async function showCard(card, host, message) {
 function pickupLine(card) {
   return el(
     "li",
-    { class: `offer rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}` },
+    { class: `offer rarity-${card.rarity}${wantedClass(card)}` },
     slot(card, "slot-line"),
     el("h3", { class: "item-name" }, card.name),
-    el("p", { class: "verdict" }, verdict(card)[0]),
+    el("p", { class: "verdict" }, sign(answerFor(card).kind), verdict(card)[0]),
   );
 }
 
@@ -100,10 +101,10 @@ const MOST_ROWS = 4;
 function row(card, name, lines, word, detail) {
   return el(
     "li",
-    { class: `offer rarity-${card.rarity}${adviceFor(card) ? " is-wanted" : ""}` },
+    { class: `offer rarity-${card.rarity}${wantedClass(card)}` },
     slot(card, "slot-small"),
     el("div", { class: "offer-text" }, el("h3", { class: "item-name" }, name), lines),
-    el("p", { class: "verdict" }, word, detail && el("small", {}, detail)),
+    el("p", { class: "verdict" }, sign(answerFor(card).kind), word, detail && el("small", {}, detail)),
   );
 }
 
@@ -192,12 +193,12 @@ const nameOf = (need) => need.label ?? need.name;
 const sentences = (...parts) => parts.filter(Boolean).map((part) => `${part.replace(/\.$/, "")}.`).join(" ");
 
 function stepLines({ steps, wearNow }) {
-  const line = (title, detail, where) => ({ content: el("li", {}, el("strong", {}, title), detail && el("span", { class: "offer-more" }, ` ${detail}`), el("p", {}, where)) });
+  const line = (mark, title, detail, where) => ({ content: el("li", {}, sign(mark), el("strong", {}, title), detail && el("span", { class: "offer-more" }, ` ${detail}`), el("p", {}, where)) });
   return [
-    ...steps.map((step) => line(`${step.action}: ${step.name}`, stepPiece(step), step.where)),
+    ...steps.map((step) => line(step.mark, `${step.action}: ${step.name}`, stepPiece(step), step.where)),
     ...wearNow.map(({ cardId, note }) => {
       const card = cardOf(cardId);
-      return line(`Until then: ${card.name}`, "", sentences(!HAVE.has(card.place) && placeLine(card), note));
+      return line("wear", `Until then: ${card.name}`, "", sentences(!HAVE.has(card.place) && placeLine(card), note));
     }),
   ];
 }

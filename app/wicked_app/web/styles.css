@@ -13,7 +13,8 @@
   --text-strong: #f5eeda;
   --gold: #e6b75a;
   --gold-soft: #453719;
-  --good: #a9d28e;
+  --good: #90e29b;
+  --taken-out: #e5985e;
   --bad: #f09a93;
   --common: #dedacf;
   --magical: #8fc1ee;
@@ -123,8 +124,11 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .rarity-legendary { --rarity: var(--legendary); }
 .rarity-common { --rarity: var(--common); }
 
-.slot { position: relative; display: grid; place-items: center; flex: none; width: 5rem; height: 5.25rem; background: #11161a; box-shadow: inset 0 0 0 1px var(--line); }
+.slot { container: slot / inline-size; position: relative; display: grid; place-items: center; flex: none; width: 5rem; height: 5.25rem; background: #11161a; box-shadow: inset 0 0 0 1px var(--line); }
 .slot img { width: 86%; height: 86%; object-fit: contain; }
+.slot-mark { position: absolute; inset: 0; width: 100%; height: 100%; }
+@container slot (max-width: 63px) { .slot-sign { display: none; } }
+.sign { width: 1em; height: 1em; margin-right: 0.35em; vertical-align: -0.12em; }
 .slot-small { width: 2.6rem; height: 2.7rem; }
 .slot-activity { width: 3.1rem; height: 3.2rem; }
 .slot-letter { font: 1.4rem var(--display); color: var(--text-soft); }
@@ -230,6 +234,7 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 .side-note { padding: 0 0.65rem 1rem; color: var(--text-soft); }
 .item-tile strong { font-weight: 400; color: var(--good); }
 .is-wanted .verdict { color: var(--good); }
+.is-taken-out { --good: var(--taken-out); }
 :is(.verdict, .item-tile strong, .call strong).is-quiet { color: var(--text-soft); font: 1rem/1.35 var(--body); }
 .advice { color: var(--good) !important; }
 .facts { display: grid; gap: 0.3rem; margin-top: 1.1rem; list-style: none; color: #cfc9ba; }
@@ -370,4 +375,5 @@ kbd { display: inline-block; min-width: 2.25rem; padding: 0.1rem 0.45rem; border
 .build-list h1 { font-size: 1.4rem; }
 .build-list section { margin-top: 0.6rem; }
 .build-list li { font-size: 0.95rem; line-height: 1.3; }
+.build-list li + li { margin-top: 0.3rem; }
 .build-item, .build-list .offer-quiet { margin-top: 0.5rem; }
