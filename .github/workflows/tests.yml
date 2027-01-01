@@ -9,14 +9,36 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.files.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/check_private.py
+      - name: Only documents and the title check need no tests
+        id: files
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          files=$(git diff --name-only --no-renames "$BEFORE...HEAD")
+          echo "$files"
+          if [ -z "$files" ] || grep -qvE '^(docs/.*|[^/]+\.md|LICENSE|\.github/workflows/title\.yml)$' <<< "$files"; then
+            echo "tests=yes" >> "$GITHUB_OUTPUT"
+          fi
+
   tests:
+    needs: changes
+    if: needs.changes.outputs.tests == 'yes'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: pipx install uv
       - run: uv sync --frozen
-      - run: uv run --frozen python scripts/check_private.py
       - run: uv run --frozen python -m pytest tests -q
       - run: uv run --frozen python scripts/smoke.py
 
