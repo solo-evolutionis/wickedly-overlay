@@ -9,7 +9,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image, ImageChops, ImageGrab
+from PIL import Image, ImageChops
 
 
 GAME_TITLE = "NoRestForTheWicked"
@@ -35,6 +35,7 @@ BOTH_STICKS = 0x0040 | 0x0080
 CONTROLLERS = 4
 SECONDS_BETWEEN_CONTROLLER_SEARCHES = 3.0
 IN_PICTURES, NOT_IN_PICTURES = 0x0, 0x11
+COPY_WITH_LAYERED_WINDOWS = 0x40CC0020
 SECONDS_TO_LEAVE_THE_PICTURE = 0.05
 PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 
@@ -125,6 +126,10 @@ _declare(gdi32, "DeleteDC", wintypes.BOOL, wintypes.HDC)
 _declare(gdi32, "SelectObject", wintypes.HGDIOBJ, wintypes.HDC, wintypes.HGDIOBJ)
 _declare(gdi32, "DeleteObject", wintypes.BOOL, wintypes.HGDIOBJ)
 _declare(
+    gdi32, "BitBlt", wintypes.BOOL, wintypes.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.DWORD,
+)
+_declare(
     gdi32, "CreateDIBSection", wintypes.HBITMAP, wintypes.HDC, ctypes.POINTER(BitmapHeader), wintypes.UINT,
     ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD,
 )
@@ -153,10 +158,31 @@ def take_picture(area: tuple[int, int, int, int]) -> Image.Image:
     try:
         if own_windows:
             time.sleep(SECONDS_TO_LEAVE_THE_PICTURE)
-        return ImageGrab.grab(area, all_screens=True)
+        return _copy_screen(area)
     finally:
         for handle in own_windows:
             user32.SetWindowDisplayAffinity(handle, IN_PICTURES)
+
+
+def _copy_screen(area: tuple[int, int, int, int]) -> Image.Image:
+    """Only this part of the screen. Pillow copies all screens first, which takes ten times as long for a small part."""
+    left, top, right, bottom = area
+    width, height = right - left, bottom - top
+    screen = user32.GetDC(None)
+    memory = gdi32.CreateCompatibleDC(screen)
+    header = BitmapHeader(size=ctypes.sizeof(BitmapHeader), width=width, height=-height, planes=1, bits=32)
+    pixels = ctypes.c_void_p()
+    bitmap = gdi32.CreateDIBSection(memory, ctypes.byref(header), 0, ctypes.byref(pixels), None, 0)
+    previous = gdi32.SelectObject(memory, bitmap)
+    try:
+        if not gdi32.BitBlt(memory, 0, 0, width, height, screen, left, top, COPY_WITH_LAYERED_WINDOWS):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return Image.frombytes("RGB", (width, height), ctypes.string_at(pixels, width * height * 4), "raw", "BGRX")
+    finally:
+        gdi32.SelectObject(memory, previous)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory)
+        user32.ReleaseDC(None, screen)
 
 
 def pointer_place() -> tuple[int, int]:
