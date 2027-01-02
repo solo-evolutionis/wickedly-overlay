@@ -1,4 +1,4 @@
-import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, placeLine, reasonsFor, slot, stepPiece, verdict, wantedClass } from "./card.js";
+import { HAVE, adviceFor, answerFor, cardOf, effectLine, isForBuild, kindLine, partSlot, placeLine, reasonsFor, slot, stepPiece, verdict, wantedClass } from "./card.js";
 import { el, plural } from "./dom.js";
 import { sign } from "./marks.js";
 import { buildStops, sharedPrice } from "./pages/next-stop.js";
@@ -193,7 +193,7 @@ const nameOf = (need) => need.label ?? need.name;
 const sentences = (...parts) => parts.filter(Boolean).map((part) => `${part.replace(/\.$/, "")}.`).join(" ");
 
 function stepLines({ steps, wearNow }) {
-  const line = (mark, title, detail, where) => ({ content: el("li", {}, sign(mark), el("strong", {}, title), detail && el("span", { class: "offer-more" }, ` ${detail}`), el("p", {}, where)) });
+  const line = (mark, title, detail, where) => ({ content: el("li", {}, sign(mark), el("strong", {}, title), detail && el("span", { class: "offer-more" }, ` ${detail}`), `. ${where}`) });
   return [
     ...steps.map((step) => line(step.mark, `${step.action}: ${step.name}`, stepPiece(step), step.where)),
     ...wearNow.map(({ cardId, note }) => {
@@ -210,23 +210,53 @@ function sourceText(need) {
   return sentences(word, card && placeLine(card), need.note);
 }
 
+// One line per kind and source, so it is clear what is a gem and what is an enchantment.
+function partLines(title, needs, warning = "") {
+  const textOf = (need) => (need.status === "missing" ? need.note : sourceText(need));
+  const open = needs.filter(({ status }) => !["done", "comes"].includes(status));
+  return [...Map.groupBy(open, textOf)].map(([text, alike], index) => ({
+    count: alike.length,
+    content: el(
+      "li",
+      {},
+      index === 0 && el("span", { class: "part-title" }, `${title}: `),
+      alike.map((need) => el("span", { class: "part-name" }, need.label ? null : partSlot(need, "slot-part"), nameOf(need))),
+      el("p", { class: "offer-more" }, text),
+      index === 0 && warning && el("p", { class: "is-warning" }, warning),
+    ),
+  }));
+}
+
 function missingLines(piece) {
-  const isInSteps = (name) => store.builds.advice.steps.some((step) => step.piece === piece.name && step.name === name);
-  const named = [{ ...piece.base, name: piece.name }, ...piece.gems, ...piece.runes].filter((need) => !isInSteps(need.name));
-  const known = [...named, ...piece.effects].filter(({ status }) => !["done", "comes", "missing"].includes(status));
-  const missing = Map.groupBy(named.filter(({ status }) => status === "missing"), ({ note }) => note);
+  const isInSteps = store.builds.advice.steps.some((step) => step.piece === piece.name && step.name === piece.name);
+  const baseText = piece.base.status === "missing" ? piece.base.note : sourceText(piece.base);
   const effects = piece.effects.filter(({ status }) => status === "missing");
   return [
-    ...[...missing].map(([note, needs]) => ({ count: needs.length, content: el("li", {}, needs[0].name === piece.name ? note : `${needs.map(nameOf).join(", ")}: ${note}`) })),
-    ...known.map((need) => ({ count: 1, content: el("li", {}, `${nameOf(need)}: ${sourceText(need)}`) })),
-    effects.length > 0 && { count: effects.length, content: el("li", {}, el("span", { class: "offer-more" }, "Enchantments: "), effects.map(nameOf).join(", ")) },
+    !["done", "comes"].includes(piece.base.status) && !isInSteps && baseText && { count: 1, content: el("li", {}, baseText) },
+    ...partLines(piece.gemSlots === null ? "Gems" : `Gems, ${plural(piece.gemSlots, "slot")}`, piece.gems, piece.makeRoom),
+    ...partLines("Enchantments", piece.effects.filter(({ status }) => status !== "missing")),
+    effects.length > 0 && { count: effects.length, content: el("li", {}, el("span", { class: "part-title" }, "Enchantments: "), effects.map(nameOf).join(", ")) },
+    ...partLines("Runes", piece.runes),
   ].filter(Boolean);
 }
 
 const shownLines = ({ lines, rows }) => el("ul", {}, lines.slice(0, rows).map(({ content }) => content));
 
 function buildItem(item) {
-  return el("div", { class: "build-item" }, el("div", { class: "shop-head" }, el("h3", {}, item.name), el("p", { class: "offer-more" }, `${item.done} of ${item.total}`)), shownLines(item));
+  const card = cardOf(item.base.cardId);
+  const [word] = card ? verdict(card) : ["Not yours yet"];
+  return el(
+    "div",
+    { class: `build-item rarity-${card?.rarity ?? item.rarity}` },
+    el(
+      "div",
+      { class: "offer" },
+      card ? slot(card, "slot-line") : partSlot(item, "slot-line"),
+      el("h3", { class: "item-name" }, card?.name ?? item.name),
+      el("p", { class: "offer-more" }, `${word}, ${item.done} of ${item.total}`),
+    ),
+    shownLines(item),
+  );
 }
 
 const countOf = (parts) => parts.flatMap(({ lines, rows }) => lines.slice(0, rows)).reduce((sum, { count }) => sum + count, 0);
@@ -235,15 +265,17 @@ function buildList(build, steps, items, hidden, readyText) {
   const { advice, classes } = store.builds;
   const unlocked = new Set(classes.flatMap(({ traits }) => traits).filter((trait) => trait.unlocked).map(({ id }) => id));
   const traitsText = `${build.traits.filter(({ id }) => unlocked.has(id)).length} of ${plural(build.traits.length, "trait")} unlocked`;
+  const [trait] = advice.traitWeapons;
   const rest = [hidden > 0 && `${hidden} more in the app`, build.traits.length > 0 && traitsText].filter(Boolean);
   return el(
     "article",
     { class: "shop-list build-list" },
     el("div", { class: "shop-head" }, el("h1", {}, build.name), el("p", { class: "offer-more" }, `${advice.done} of ${advice.total} ready`)),
     steps.rows > 0 && el("section", {}, el("h2", {}, "Next steps"), shownLines(steps)),
-    items.length > 0 && el("section", {}, el("h2", {}, "Still missing"), items.map(buildItem)),
+    items.length > 0 && el("section", {}, items.map(buildItem)),
     readyText && el("p", { class: "offer-more offer-quiet" }, readyText),
     rest.length > 0 && el("p", { class: "offer-more offer-quiet" }, rest.join(". ")),
+    trait?.weapon && el("p", { class: "offer-more" }, `${trait.traits[0]}, ${trait.points} of ${trait.cost} points: use ${trait.weapon.name}`),
     keysLine("F8"),
   );
 }
@@ -257,7 +289,8 @@ async function showBuildList() {
   const { pieces } = store.builds.advice;
   const part = (lines, piece = {}) => ({ ...piece, lines, rows: lines.length });
   const steps = part(stepLines(store.builds.advice));
-  const items = pieces.filter(({ done, total }) => done < total).map((piece) => part(missingLines(piece), piece)).filter(({ rows }) => rows > 0);
+  const isThere = ({ base }) => base.status === "done";
+  const items = pieces.filter(({ done, total }) => done < total).sort((left, right) => isThere(right) - isThere(left)).map((piece) => part(missingLines(piece), piece)).filter(({ rows }) => rows > 0);
   const ready = pieces.filter(({ done, total }) => done === total).map(({ name }) => name);
   let readyText = ready.length ? `Ready: ${ready.join(", ")}` : "";
   const everything = countOf(items);

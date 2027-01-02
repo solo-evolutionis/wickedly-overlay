@@ -79,6 +79,13 @@ _Avoid_: Task, quest
 Where an item, gem or rune comes from in the game, such as a trade, a chest or a shop level. The app shows the best one that it knows for sure.
 _Avoid_: Drop location
 
+**Gem slot**:
+A place for one gem in an item. An item can have several, a legendary has one. A full slot must be empty before another gem fits.
+
+**Trait weapon**:
+The weapon that you can have first for a class with a locked trait of your build. The weapon in your hand decides which class gets the points.
+_Avoid_: Best weapon
+
 **Required level**:
 The level that you need to wear an item.
 _Avoid_: Item level (the level of the item itself)

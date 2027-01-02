@@ -19,6 +19,7 @@ CURVE_HEADER_SIZE = 2
 CURVE_POINT = struct.Struct("<qq")
 FIXED_POINT_ONE = 65536
 TWO_HANDED_HAND_TYPES = {2, 5}  # two-handed melee weapon, bow
+WEAPON_HAND_TYPES = {1, *TWO_HANDED_HAND_TYPES}  # armour and off-hand items have a class too
 ADDITIVE = 0
 # Stats that the game shows as a plain number when they are added; every other stat is shown as a percentage.
 FLAT_HERO_STATS = {0, 1, 2, 4, 32, 46, 53, 84}
@@ -53,6 +54,7 @@ class GameRules:
     modifiers: dict[int, EnchantmentValues] = field(default_factory=dict)
     enchantment_modifiers: dict[int, int] = field(default_factory=dict)
     two_handed_items: frozenset[int] = frozenset()
+    weapon_classes: dict[int, int] = field(default_factory=dict)
     trade_costs: dict[int, list[list[int]]] = field(default_factory=dict)
     enchantment_limits: dict[int, dict[str, Any]] = field(default_factory=dict)
     gem_enchantments: dict[int, set[int]] = field(default_factory=dict)
@@ -100,6 +102,7 @@ def parse_game_rules(stream: Any) -> GameRules:
     enchantments: dict[int, dict[str, Any]] = {}
     modifiers: dict[int, list[Any]] = {}
     two_handed_items: set[int] = set()
+    weapon_classes: dict[int, int] = {}
     trade_costs: dict[int, list[list[int]]] = {}
     character_classes: dict[int, dict[str, Any]] = {}
     gem_enchantments: dict[int, set[int]] = {}
@@ -117,6 +120,8 @@ def parse_game_rules(stream: Any) -> GameRules:
             print(f"Where items come from could not be read from quantumDatabase.bin ({error!r})")
             loot = None
         curves.update({name: [list(point) for point in _curve_points(record[name])] for name in CURVES if name in record})
+        if record.get("HandType") in WEAPON_HAND_TYPES and record.get("CharacterClass"):
+            weapon_classes[guid] = record["CharacterClass"]
         if "ModifierDataRef" in record and "DropLevel" in record:
             enchantments[guid] = record
         elif isinstance(record.get("Modifiers"), list):
@@ -157,6 +162,7 @@ def parse_game_rules(stream: Any) -> GameRules:
         modifiers=modifier_values,
         enchantment_modifiers=enchantment_modifiers,
         two_handed_items=frozenset(two_handed_items),
+        weapon_classes=weapon_classes,
         trade_costs=trade_costs,
         enchantment_limits={
             guid: {
@@ -237,8 +243,11 @@ def _with_game_rules(
     guid = asset_guid(item["raw_identifiers"])
     modifier_data = item.get("modifier_data") or {}
     if item["record_type"] == "item":
+        weapon = {"characterClass": rules.weapon_classes[guid]} if guid in rules.weapon_classes else {}
         if guid in rules.two_handed_items:
-            return {**item, "modifier_data": {**modifier_data, "twoHanded": True}}
+            weapon["twoHanded"] = True
+        if weapon:
+            return {**item, "modifier_data": {**modifier_data, **weapon}}
         texts = {modifier_templates.get(rules.enchantment_modifiers.get(enchantment)) for enchantment in rules.gem_enchantments.get(guid, ())}
         if len(texts) == 1 and None not in texts:  # a gem that does not do the same in every item has no one text
             return {**item, "modifier_data": {**modifier_data, "effectText": texts.pop()}}

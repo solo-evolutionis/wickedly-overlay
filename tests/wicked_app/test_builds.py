@@ -165,18 +165,18 @@ def test_gems_and_runes_are_counted_once_and_runes_name_their_class():
     ruby = {"id": "item:ruby", "name": "Ruby"}
     piece = _piece("weapon", gems=[ruby, ruby], runes=[{"id": "", "name": "Dash"}, {"id": "", "name": "Bolt"}])
     storm = {
+        "number": 7,
         "name": "Stormbringer",
         "points": 50,
         "traits": [],
         "runes": [{"name": "Dash", "cost": 100, "unlocked": False}, {"name": "Bolt", "cost": 100, "unlocked": True}],
     }
 
-    needs = _advice([piece], [_card("sword", slot="weapon", gemSlots=1), _card("ruby", slot=None)], [storm])["pieces"][0]
+    needs = _advice([piece], [_card("sword", slot="weapon", gemSlots=2), _card("ruby", slot=None)], [storm])["pieces"][0]
 
     assert [gem["status"] for gem in needs["gems"]] == ["have", "missing"]
     assert [rune["status"] for rune in needs["runes"]] == ["missing", "have"]
     assert needs["runes"][0]["note"] == "Stormbringer class rune, 100 points. You have 50."
-    assert needs["base"]["note"] == "The build uses 2 gems, but this copy has 1 gem slot."
 
 
 def test_a_legendary_cannot_get_other_enchantments():
@@ -185,9 +185,79 @@ def test_a_legendary_cannot_get_other_enchantments():
 
     advice = _advice([_piece("weapon", ["parry", "health"], catalogueId="item:sword", rarity="legendary")], [sword, axe])
 
-    assert _statuses(advice) == {"parry": "done", "health": "missing"}
-    assert advice["pieces"][0]["effects"][1]["note"] == "A legendary comes with its own enchantments. You cannot add others."
+    assert _statuses(advice) == {"parry": "done"}
+    assert advice["pieces"][0]["effectsNote"] == "A legendary keeps its own enchantments, so it cannot get Health."
+    assert (advice["done"], advice["total"]) == (2, 2)
     assert "axe" not in advice["cards"]
+
+
+def _gems(*names):
+    return [{"id": f"item:{name.lower()}", "name": name} for name in names]
+
+
+def _gem_plan(piece, *cards):
+    [needs] = _advice([piece], list(cards))["pieces"]
+    return [gem["name"] for gem in needs["gems"]], needs["makeRoom"] or needs["gemsNote"]
+
+
+@pytest.mark.parametrize(
+    ("item", "plan"),
+    [
+        ({"gemSlots": 2}, (["Ruby", "Opal"], "No slot left for Jet.")),
+        ({"gemSlots": 1, "gems": ["Jet"]}, (["Jet"], "No slot left for Ruby and Opal.")),
+        ({"gemSlots": 0}, ([], "No slot for Ruby, Opal and Jet.")),
+        ({"gemSlots": 3, "gems": ["Onyx"]}, (["Ruby", "Opal", "Jet"], "Onyx is in the slot now. At Eleanor choose Destroy, never Extract. Extract destroys the item.")),
+        ({"gemSlots": 4, "gems": ["Onyx"]}, (["Ruby", "Opal", "Jet"], "")),
+    ],
+    ids=["build order", "gem in the item first", "no slots", "other gem", "room enough"],
+)
+def test_the_gems_follow_the_slots_of_the_item(item, plan):
+    assert _gem_plan(_piece(gems=_gems("Ruby", "Opal", "Jet")), _card("cap", **item)) == plan
+
+
+def test_a_gem_comes_out_of_a_common_item_without_a_loss():
+    _names, note = _gem_plan(_piece(rarity="common", gems=_gems("Ruby")), _card("cap", rarity="common", gemSlots=1, gems=["Onyx"]))
+
+    assert note == "Onyx is in the slot now. Eleanor can take it out, and you keep both."
+
+
+def test_an_item_that_is_not_there_yet_shows_its_gems():
+    wanted = _gems("Ruby", "Opal")
+
+    assert _gem_plan(_piece(gems=wanted)) == (["Ruby", "Opal"], "")
+    assert _gem_plan(_piece(gems=wanted, rarity="legendary")) == (["Ruby"], "No slot left for Opal.")
+
+
+def test_a_gem_without_a_slot_takes_no_gem_from_another_item():
+    pieces = [_piece(gems=_gems("Ruby")), _piece("gloves", gems=_gems("Ruby"))]
+    ruby = _card("Ruby", slot=None, catalogueId="item:ruby")
+
+    advice = _advice(pieces, [_card("cap"), _card("mitts", slot="gloves", gemSlots=1), ruby])
+
+    assert [[gem["status"] for gem in piece["gems"]] for piece in advice["pieces"]] == [[], ["have"]]
+    assert (advice["done"], advice["total"]) == (2, 3)
+
+
+def test_the_parts_of_a_legendary_that_you_do_not_have_are_no_task():
+    dash = {"id": "rune:dash", "name": "Dash"}
+    sword = _piece("weapon", ["parry"], rarity="legendary", runes=[dash])
+
+    [needs] = _advice([sword], [])["pieces"]
+    assert (needs["effects"], needs["runes"], needs["total"]) == ([], [], 1)
+    assert needs["effectsNote"] == needs["runesNote"] == "They come with the item, so there is nothing to add."
+
+    [needs] = _advice([sword], [_card("blade", slot="weapon", rarity="legendary", effects=[_effect("parry")], runes=["Bolt"])])["pieces"]
+    assert needs["runesNote"] == "It has Bolt. A legendary keeps its own runes, so it cannot get Dash."
+
+
+def test_each_part_has_its_picture_and_what_a_gem_does():
+    facts = {"item:ruby": {"image": "ruby.png", "does": "Max Health increased"}, "item:cap": {"image": "cap.png", "does": ""}}
+    build = {"pieces": [_piece(catalogueId="item:cap", name="Cap", gems=_gems("Ruby", "Opal"))]}
+
+    [needs] = build_advice(build, [], [], facts=facts)["pieces"]
+
+    assert (needs["image"], needs["slot"]) == ("cap.png", "Helmet")
+    assert [(gem["image"], gem["does"]) for gem in needs["gems"]] == [("ruby.png", "Max Health increased"), (None, "")]
 
 
 def test_builds_are_saved_and_one_is_active(tmp_path: Path):

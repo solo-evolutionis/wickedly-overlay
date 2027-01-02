@@ -28,6 +28,7 @@ from .modifier_metadata import infer_polarity
 from .owned_display import _format_numeric
 from .file_safety import copy_source_file, remove_older_copies
 from .item_history import record_item_history
+from .finley import FINLEY_PLACE, finley_place
 from .game_build import find_save_dictionary, save_build_number
 
 
@@ -126,12 +127,15 @@ def parse_decoded_cerimal_inventory_candidates(
     source_identity: Path | str | None = None,
     cerimal_dictionary: bytes | None = None,
     merchants: Merchants = Merchants(),
+    realm_statuses: dict[int, int] | None = None,
 ) -> list[dict[str, object]]:
     inventory_items: list[dict[str, Any]] = []
     try:
         for document in parse_cerimal_documents(source_copy.read_bytes()):
             realm = realm_contents(document, cerimal_dictionary)
             activity_statuses, world_events = realm_progress_from_cerimal_document(document, cerimal_dictionary, realm)
+            if realm_statuses is not None:
+                realm_statuses.update(activity_statuses)
             closed_shops = merchants.closed_shops(world_events)
             snapshots = [
                 {**snapshot, "source": merchants.describe(snapshot, activity_statuses)}
@@ -310,6 +314,7 @@ def import_save_files(
 ) -> dict[str, object]:
     copied_payload: list[dict[str, object]] = []
     owned_candidates: list[dict[str, object]] = []
+    realm_statuses: dict[int, int] = {}
     catalogue_asset_guid_items = catalogue_item_asset_guid_index(connection)
     catalogue_asset_guid_enchantments = catalogue_enchantment_asset_guid_index(connection)
     activity_names, trade_costs, first_talks = merchant_sources(connection)
@@ -347,6 +352,7 @@ def import_save_files(
                 source_identity=source_identity,
                 cerimal_dictionary=cerimal_dictionary,
                 merchants=merchants,
+                realm_statuses=realm_statuses,
             )
             owned_candidates.extend(decoded_candidates)
             copied_payload[-1]["decodedItems"] = len(decoded_candidates)
@@ -361,6 +367,8 @@ def import_save_files(
             replace_class_progress(connection, progress)
         if hero_level:
             set_known_value(connection, HERO_LEVEL, hero_level)
+    if realm_statuses:
+        set_known_value(connection, FINLEY_PLACE, finley_place(realm_statuses))
     for candidate in owned_candidates:
         upsert_owned_item(connection, candidate, commit=False)
 

@@ -27,7 +27,7 @@ def _crest(**changes):
 
 def _mage(points, **unlocks):
     entry = {"id": "1", "name": "Focus Mind", "cost": 100, "unlocked": False}
-    return {"name": "Mage", "points": points, "traits": [], "runes": [], **{kind: [entry] for kind in unlocks}}
+    return {"number": 7, "name": "Mage", "points": points, "traits": [], "runes": [], **{kind: [entry] for kind in unlocks}}
 
 
 @pytest.mark.parametrize(
@@ -56,6 +56,17 @@ def test_a_trade_says_what_is_missing_and_where_that_is():
     assert _steps([_crest()], [tooth], rows) == [("Trade", "crest", "Finley trades it for 1 Tooth. You have 1. Your save does not show this trade yet.")]
 
 
+def test_a_trade_says_where_the_merchant_is():
+    place = "Last save: Finley is in the Black Trench."
+    tooth = _card("tooth", slot=None, gear=False)
+    advice = build_advice({"pieces": [_crest()]}, [tooth], [], None, ItemSources({CREST: [TRADE]}, [tooth], {"Finley": place}))
+    for_trade = _card("crest", place="trade", affordable=True, merchant="Finley", merchantPlace=place, price=[{"name": "Tooth", "count": 1, "held": 1}])
+
+    assert advice["steps"][0]["where"] == f"Finley trades it for 1 Tooth. You have 1. {place} Your save does not show this trade yet."
+    assert advice["pieces"][0]["base"]["note"] == f"Finley trades it for 1 Tooth. You have 1. {place}"
+    assert _steps([_crest()], [for_trade]) == [("Trade", "crest", f"Finley trades it for 1 Tooth. You have 1. {place}")]
+
+
 def test_what_you_can_do_now_comes_first_and_there_are_three_steps():
     pieces = [_crest(), _piece("gloves", catalogueId="item:mitts", name="mitts", rarity="any"), _piece("ring", catalogueId="item:band", name="band", rarity="any")]
     cards = [_card("mitts", slot="gloves", place="shop"), _card("other", place="shop")]
@@ -66,11 +77,11 @@ def test_what_you_can_do_now_comes_first_and_there_are_three_steps():
     assert [step[:2] for step in steps] == [("Buy", "mitts"), ("Find", "band"), ("Get shop level 4", "crest")]
 
 
-@pytest.mark.parametrize(("points", "action"), [(100, "Unlock"), (99, "Earn points")])
-def test_a_trait_is_a_step_when_it_is_locked(points, action):
+@pytest.mark.parametrize(("points", "action", "weapon"), [(100, "Unlock", ""), (99, "Earn points", " No weapon known.")])
+def test_a_trait_is_a_step_when_it_is_locked(points, action, weapon):
     steps = _steps([], [], {}, [_mage(points, traits=True)], traits=[{"id": "1", "name": "Focus Mind"}])
 
-    assert steps == [(action, "Focus Mind", f"Mage class trait, 100 points. You have {points}.")]
+    assert steps == [(action, "Focus Mind", f"Mage class trait, 100 points. You have {points}.{weapon}")]
 
 
 def test_random_loot_is_a_step_only_without_something_better():
@@ -86,6 +97,14 @@ def test_a_gem_has_no_step_without_a_place_for_it():
     assert _steps([_crest(gems=[RUBY])], [ruby]) == []
     assert _steps([_crest(gems=[RUBY])], [ruby, _card("crest", place="equipped")]) == []
     assert [step[0] for step in _steps([_crest(gems=[RUBY])], [ruby, _card("crest", place="equipped", gemSlots=1)])] == ["Put in"]
+
+
+def test_a_gem_for_a_full_slot_says_what_has_to_come_out():
+    worn = _card("crest", place="equipped", gemSlots=1, gems=["opal"])
+
+    [step] = _steps([_crest(gems=[RUBY])], [_card("ruby", slot=None, gear=False), worn])
+
+    assert step == ("Put in", "ruby", "You have it. Eleanor puts it in. opal is in the slot now. At Eleanor choose Destroy, never Extract. Extract destroys the item.")
 
 
 def test_the_wrong_rarity_is_no_step():

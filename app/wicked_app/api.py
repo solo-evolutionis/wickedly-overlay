@@ -27,6 +27,7 @@ from .database import (
     initialize_database,
     upsert_catalogue_item,
     item_sources,
+    known_value,
     replace_character_classes,
     replace_item_sources,
     replace_merchant_sources,
@@ -52,9 +53,11 @@ from .settings import AppSettings, project_root
 from .screen_watch import ON_SCREENS, ScreenWatch
 from .storage import ensure_storage, remove_files_of_version_1
 from .updates import Updates
-from .builds import TRAIT_NAMES, activate_build, build_advice, class_progress, delete_build, list_builds, name_parts, save_build, wearable_items
+from .class_weapons import weapons_by_class
+from .builds import TRAIT_NAMES, activate_build, build_advice, class_progress, delete_build, list_builds, name_parts, part_facts, save_build, wearable_items
 from .donors import donors_by_effect
 from .equipment import SLOT_FLAGS
+from .finley import FINLEY, FINLEY_PLACE
 from .game_rules import REQUIRED_LEVEL, GameRules, add_game_rules, read_game_rules
 from .item_sources import ItemSources, source_rows
 from .highlights import OPTION_PREFIX, REASONS, item_answers
@@ -120,7 +123,7 @@ class FreshStaticFiles(StaticFiles):
         return response
 
 
-CATALOGUE_FORMAT = 11  # raise this when the app reads more from the game, so every catalogue is built again
+CATALOGUE_FORMAT = 12  # raise this when the app reads more from the game, so every catalogue is built again
 STEAM_QUIET_SECONDS = 60
 
 
@@ -265,12 +268,15 @@ def create_app(
     def builds_payload(cards: list[dict[str, Any]]) -> dict[str, Any]:
         with database_lock:
             builds, classes = list_builds(connection), class_progress(connection)
+            place = known_value(connection, FINLEY_PLACE)
         name_parts(builds, _cached_db_payload("enchantment-labels", (), lambda: enchantment_labels(connection)), classes)
         active = next((build for build in builds if build["active"]), None)
         wearable = {build["id"]: wearable_items(build, cards) for build in builds}
         protected = {card_id: build["name"] for build in builds if not build["active"] for card_id in wearable[build["id"]]}
-        sources = ItemSources(_cached_db_payload("item-sources", (), lambda: item_sources(connection)), cards)
-        advice = build_advice(active, cards, classes, protected, sources) if active else None
+        sources = ItemSources(_cached_db_payload("item-sources", (), lambda: item_sources(connection)), cards, {FINLEY: place})
+        facts = _cached_db_payload("part-facts", (), lambda: part_facts(connection))
+        weapons = _cached_db_payload("class-weapons", (), lambda: weapons_by_class(connection))
+        advice = build_advice(active, cards, classes, protected, sources, facts, weapons) if active else None
         answers = item_answers(cards, advice, enabled_reasons())
         if advice:
             del advice["cards"]

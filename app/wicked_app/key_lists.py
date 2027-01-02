@@ -44,20 +44,24 @@ def build_list_content(
     unlocked = {trait["id"] for source in classes for trait in source["traits"] if trait["unlocked"]}
 
     def shown(need: dict[str, Any]) -> list[Any]:
-        name = need.get("label") or need.get("name")
+        name = [need.get("label") or need.get("name"), need.get("image")]
         if need["status"] == "missing":  # the list says where the other parts come from, but gives no reason for an enchantment
             return [name, "" if "label" in need else need["note"]]
         source = sources.get(need.get("cardId"))
         return [name, need["status"], need["note"], need.get("isNow"), source and [source[field] for field in SHOWN_OF_A_SOURCE], source and answers[source["key"]]]
 
+    def worn(piece: dict[str, Any]) -> list[Any]:
+        card = sources.get(piece["base"]["cardId"])
+        return [piece["image"], piece["rarity"], *(card and [*(card[field] for field in SHOWN_OF_A_SOURCE), answers[card["key"]]] or [])]
+
     pieces = [
-        [piece["name"], piece["done"], piece["total"]]
+        [piece["name"], piece["done"], piece["total"], piece["gemSlots"], piece["makeRoom"], worn(piece)]
         + [[shown(need) for need in needs if need["status"] != "done"] for needs in ([piece["base"]], piece["effects"], piece["gems"], piece["runes"])]
         for piece in advice["pieces"]
     ]
     traits = [trait["id"] in unlocked for trait in build["traits"]]
     wear = [[[sources[item["cardId"]][field] for field in SHOWN_OF_A_SOURCE], item["note"]] for item in advice["wearNow"]]
-    return json.dumps([build["name"], advice["steps"], wear, pieces, sum(traits), len(traits)], sort_keys=True)
+    return json.dumps([build["name"], advice["steps"], wear, pieces, sum(traits), len(traits), advice["traitWeapons"][:1]], sort_keys=True)
 
 
 class KeyList:

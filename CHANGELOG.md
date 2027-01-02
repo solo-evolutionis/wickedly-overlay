@@ -2,6 +2,18 @@
 
 ## Not released yet
 
+### New
+
+- **Weapons that earn your traits**: **Builds** says for each class of your build which weapon to use, how many points you have and how many you need. It takes the weapon that you can have first, not the one with the most damage. The step to earn points names that weapon too. The app reads the game once more by itself for this.
+- **Where Finley is**: once you have saved Finley, the app reads the place from your last save. It is at every trade with Finley: in the next steps, in **Builds** and in **Next stop**.
+
+### Better
+
+- **Builds** has one block per item, with its picture, also when you do not have the item yet. **Gems**, **Enchantments** and **Runes** each have their own list, and a gem says what it does.
+- **Builds** counts the gem slots of your item. It shows the gems that fit, and says for which gems there is no slot. When another gem is in the slot, it says how to take it out and if that destroys the item.
+- **F8** shows the same: the gems with their pictures, the slots of each item and which gem has to come out. What you have comes first. At the bottom is the weapon for your next trait.
+- The enchantments and runes of a legendary are no tasks any more, because you cannot change them.
+
 ## 1.2.0 (2027-01-01)
 
 ### New

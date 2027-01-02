@@ -88,6 +88,11 @@ export function slot(card, size = "") {
   );
 }
 
+// A part of a build that is no item of the player. It has the picture of the game.
+export function partSlot({ name, image, rarity }, size = "") {
+  return el("span", { class: `slot rarity-${rarity ?? "common"} ${size}` }, image ? el("img", { src: `/${image}`, alt: "", loading: "lazy" }) : el("span", { class: "slot-letter" }, name[0]));
+}
+
 export function verdict(card) {
   const { word, detail } = answerFor(card);
   return [word, card.place === "trade" ? priceText(card) : detail];
@@ -96,7 +101,7 @@ export function verdict(card) {
 const newTag = (card) => isNew(card) && el("span", { class: "new-tag" }, "New");
 
 const QUIET_WORDS = new Set(["Wait", "Not yet", "Skip", "Low roll", "Fair roll", "Roll not known"]);
-const loudness = (word) => (QUIET_WORDS.has(word) ? "is-quiet" : "");
+export const loudness = (word) => (QUIET_WORDS.has(word) ? "is-quiet" : "");
 
 export function itemRow(card, onselect, title = null) {
   const [word, detail] = verdict(card);
@@ -160,13 +165,17 @@ function rollLimits({ word, levelBest, gameBest, range }) {
   return levelBest === gameBest ? `Best in the game: ${gameBest}` : `Best at this item level: ${levelBest}. In the game: ${gameBest}`;
 }
 
+export function effectIcon({ key }) {
+  const name = STAT_ICONS.find(([pattern]) => pattern.test(key))?.[1];
+  return el("span", { class: "effect-icon" }, name && store.status.gameArt ? el("img", { src: `/assets/ui/stat-${name}.png`, alt: "" }) : null);
+}
+
 export function effectLine(effect) {
-  const name = STAT_ICONS.find(([pattern]) => pattern.test(effect.key))?.[1];
   const detail = [rollLimits(effect), effect.note].filter(Boolean).join(". ");
   return el(
     "li",
     { class: effect.bad ? "effect is-bad" : "effect" },
-    el("span", { class: "effect-icon" }, name && store.status.gameArt ? el("img", { src: `/assets/ui/stat-${name}.png`, alt: "" }) : null),
+    effectIcon(effect),
     el(
       "span",
       {},

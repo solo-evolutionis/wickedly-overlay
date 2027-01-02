@@ -102,7 +102,8 @@ export function renderNextStop(main, wantedName) {
   const shopLead = (stop) => {
     const level = stop.cards.find((card) => card.shopLevel !== null)?.shopLevel;
     const facts = [level !== undefined && `Shop level ${level}`, stop.cards.some((card) => card.place === "shop") && `${countText(stop.cards.filter((card) => card.place === "shop"))} now`].filter(Boolean);
-    return facts.length ? `${facts.join(", ")}.` : "";
+    const place = stop.cards.find((card) => card.merchantPlace)?.merchantPlace;
+    return [facts.length && `${facts.join(", ")}.`, place].filter(Boolean).join(" ");
   };
 
   const show = (stop, isChoice = false) => {
