@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+## 1.3.0 (2027-01-02)
+
 ### New
 
 - **Weapons that earn your traits**: **Builds** says for each class of your build which weapon to use, how many points you have and how many you need. It takes the weapon that you can have first, not the one with the most damage. The step to earn points names that weapon too. The app reads the game once more by itself for this.
