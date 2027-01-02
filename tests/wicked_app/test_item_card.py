@@ -151,9 +151,10 @@ def test_f9_opens_the_card_at_the_right_and_a_list_in_a_shop_closes_it(tmp_path,
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="the text recognition needs Windows")
-def test_windows_reads_a_name_from_a_picture():
+def test_windows_reads_a_name_from_a_picture(monkeypatch):
     from PIL import Image, ImageDraw, ImageFont
 
+    monkeypatch.setattr("app.wicked_app.item_card.READ_TIMEOUT_SECONDS", 120)  # a slow PC on GitHub can need long to start PowerShell
     image = Image.new("RGB", (900, 200), "#101418")
     ImageDraw.Draw(image).text((300, 60), "Dark Leather Breeches", font=ImageFont.truetype("arial.ttf", 40), fill="#8fc0ee")
     reader = ScreenReader()
